@@ -259,6 +259,21 @@ test('org isolation: an owner of org A never reads or changes org B, on every ad
       assert.equal(r.status, 200);
       assert.ok(!String(r.body).includes(B.member.email));
     },
+    // Task 66: org B's order as if paid today, sold by org B's manager; no export of org A's owner carries it.
+    'GET /exports/:kind': async () => {
+      const was = await db('orders').where({ id: B.order.id }).first('payment_status', 'paid_at', 'seller_id');
+      await db('orders').where({ id: B.order.id }).update({ payment_status: 'paid', paid_at: new Date().toISOString(), seller_id: B.member.id });
+      const { name: bName } = await db('stores').where({ id: b1 }).first('name');
+      for (const kind of ['orders', 'lines', 'summary']) {
+        const all = await admin('GET', `/exports/${kind}`, undefined, ownerA);
+        assert.equal(all.status, 200);
+        assert.ok(!String(all.body).includes(B.member.email) && !String(all.body).includes('ORGB-ONLY-1') && !String(all.body).includes('Bobur'), kind);
+        assert.ok(!String(all.body).includes(bName), `${kind}: no org B store`);
+        refused(await admin('GET', `/exports/${kind}?store_id=${b1}`, undefined, ownerA));
+        assert.ok(String((await admin('GET', `/exports/${kind}?store_id=${b1}`, undefined, ownerB)).body).split('\r\n').length > 2, `${kind}: org B itself sees it`);
+      }
+      await db('orders').where({ id: B.order.id }).update(was);
+    },
     'GET /me/sales': async () => assert.equal((await admin('GET', '/me/sales', undefined, ownerA)).body.orders, 0), // only ever the caller's own
     // Task 51: org B's store and its closed day are never org A's.
     'GET /cash': async () => refused(await admin('GET', `/cash?store_id=${b1}`, undefined, ownerA)),

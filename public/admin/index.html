@@ -57,6 +57,7 @@
           <li><a href="#/stats" data-route="stats"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#chart"></use></svg><span data-i18n="adm.route.stats"></span></a></li>
           <li><a href="#/profit" data-route="profit"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#wallet"></use></svg><span data-i18n="adm.route.profit"></span></a></li>
           <li><a href="#/sellers" data-route="sellers"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#user"></use></svg><span data-i18n="adm.route.sellers"></span></a></li>
+          <li><a href="#/exports" data-route="exports"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#download"></use></svg><span data-i18n="adm.route.exports"></span></a></li>
           <li><a href="#/transfers" data-route="transfers"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#arrow-right"></use></svg><span data-i18n="adm.route.transfers"></span></a></li>
           <li><a href="#/demand" data-route="demand"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#trend-up"></use></svg><span data-i18n="adm.route.demand"></span></a></li>
           <li><a href="#/reviews" data-route="reviews"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#star"></use></svg><span data-i18n="adm.route.reviews"></span></a></li>
@@ -399,6 +400,17 @@
             </table>
           </div>
         </section>
+      </section>
+
+      <!-- Hisobot eksporti (task 66): orders, order lines and a daily summary of a period as CSV files for the accountant -->
+      <section data-page="exports" hidden>
+        <form class="toolbar" id="expFilters">
+          <label><span data-i18n="adm.orders.from"></span> <input name="from" type="date" required></label>
+          <label><span data-i18n="adm.orders.to"></span> <input name="to" type="date" required></label>
+          <label><span data-i18n="adm.exp.sep"></span> <select name="sep"><option value="semicolon" data-i18n="adm.exp.sep_semicolon"></option><option value="comma" data-i18n="adm.exp.sep_comma"></option></select></label>
+        </form>
+        <p class="panel-sub" data-i18n="adm.exp.sub"></p>
+        <div class="dash-grid" id="expCards"></div>
       </section>
 
       <!-- Ko'chirishlar (task 52): stock moved between the organisation's stores (draft → sent → received, or cancelled) -->

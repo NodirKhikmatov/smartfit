@@ -6,6 +6,8 @@ import { createApp } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 import { createAdmin, CATEGORIES } from '../src/admin/routes.js';
 import { AUDIT_ACTIONS, AUDIT_ENTITIES } from '../src/admin/audit.js';
+import { CHANNELS } from '../src/admin/exports.js';
+import { METHODS } from '../src/admin/cash.js';
 import { createStylist } from '../src/recommend/stylist.js';
 import { DICT, LANGS, t, fmt, errorText, productName, colorName, STYLES } from '../public/shared/i18n.js';
 
@@ -82,6 +84,7 @@ test('every key used in code exists, and every dictionary key is used', () => {
     'kiosk.points.kind': ['earn', 'spend', 'refund', 'clawback', 'return', 'expire', 'adjust'],
     'adm.sizes.kind': ['clothes', 'shoes', 'kids', 'kids_shoes'], 'common.chart': ['chest', 'waist', 'hips', 'foot', 'height'], // task 48
     'adm.method': ['cash', 'card', 'click', 'payme', 'instalment', 'unknown'], 'adm.paid_with': ['cash', 'card', 'instalment'], // task 51
+    'adm.channel': CHANNELS, 'adm.exp.m': METHODS, // task 66
     'adm.gift_status': ['active', 'used', 'expired'], 'adm.gift_move': ['sale', 'spend', 'refund', 'return', 'expire', 'adjust'], 'staff.gift_confirm': ['cash', 'card'], // task 62
   };
   const all = Object.values(sources).join('\n');

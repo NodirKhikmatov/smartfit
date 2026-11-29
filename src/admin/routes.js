@@ -32,6 +32,7 @@ import { moved } from '../movements.js';
 import { stockRoutes } from './stock.js';
 import { transferRoutes, listTransfers, withElsewhere } from './transfers.js';
 import { sellerRoutes } from './sellers.js';
+import { exportRoutes } from './exports.js';
 import { cashRoutes, PAID_WITH } from './cash.js';
 import { profitRoutes } from './profit.js';
 import { giftRoutes } from './gifts.js';
@@ -985,6 +986,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, te
   transferRoutes(r, db); // task 52
   profitRoutes(r, db); // task 49
   sellerRoutes(r, db); // task 50
+  exportRoutes(r, db); // task 66
   cashRoutes(r, db); // task 51
 
   // Store scope for the analytics endpoints: a manager is always pinned to their store; ?store_id narrows a super-admin.

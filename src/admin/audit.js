@@ -22,8 +22,9 @@ export const AUDIT_ACTIONS = [
   'mall.desk', 'order.desk', 'desk.receive', 'desk.handover', // task 63
   'product.mirror', 'product.mirror_delete', // task 64
   'campaign.send', // task 65
+  'export.orders', 'export.lines', 'export.summary', // task 66
 ];
-export const AUDIT_ENTITIES = ['product', 'order', 'fitting', 'store', 'team', 'account', 'sync_key', 'stock', 'org', 'demo', 'promo', 'category', 'mall', 'points', 'offer', 'review', 'size_chart', 'cash', 'transfer', 'gift', 'desk', 'campaign'];
+export const AUDIT_ENTITIES = ['product', 'order', 'fitting', 'store', 'team', 'account', 'sync_key', 'stock', 'org', 'demo', 'promo', 'category', 'mall', 'points', 'offer', 'review', 'size_chart', 'cash', 'transfer', 'gift', 'desk', 'campaign', 'export'];
 
 const json = (v) => (v == null ? null : JSON.stringify(v));
 

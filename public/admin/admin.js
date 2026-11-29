@@ -298,6 +298,7 @@ const PAGES = {
   stats: { title: 'adm.route.stats', load: loadStats },
   profit: { title: 'adm.route.profit', load: loadProfit }, // task 49
   sellers: { title: 'adm.route.sellers', load: loadSellers }, // task 50
+  exports: { title: 'adm.route.exports', load: loadExports }, // task 66
   transfers: { title: 'adm.route.transfers', load: loadTransfers }, // task 52
   demand: { title: 'adm.route.demand', load: loadDemand },
   reviews: { title: 'adm.route.reviews', load: loadReviews }, // task 46
@@ -1810,6 +1811,24 @@ async function loadSellers() {
     el('td', { className: `num${x.commission < 0 ? ' neg' : ''}` }, el('strong', { textContent: signed(x.commission) })))));
 }
 const withStoreName = (id) => (showStore() && id ? stores.find((x) => x.id === id)?.name : null);
+
+// ---------- Hisobot eksporti (task 66): three CSV files of a period (Tashkent days, up to 366) for the accountant. The
+// header store picker narrows them; the file's headers follow the admin's language. Excel in uz/ru wants ';'.
+const expF = $('expFilters');
+const EXPORTS = [['orders', 'adm.exp.orders_title', 'adm.exp.orders_text', 'receipt'], ['lines', 'adm.exp.lines_title', 'adm.exp.lines_text', 'hanger'],
+  ['summary', 'adm.exp.summary_title', 'adm.exp.summary_text', 'chart']];
+expF.onsubmit = (e) => e.preventDefault();
+function loadExports() {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' });
+  if (!expF.to.value) [expF.from.value, expF.to.value] = [`${today.slice(0, 8)}01`, today];
+  $('expCards').replaceChildren(...EXPORTS.map(([kind, title, text, ic]) => el('section', { className: 'card panel' },
+    el('div', { className: 'panel-head' }, el('div', {}, el('h2', { textContent: t(title) }), el('p', { className: 'panel-sub', textContent: t(text) }))),
+    el('button', { type: 'button', onclick: () => {
+      if (!expF.reportValidity()) return;
+      const { from, to, sep } = Object.fromEntries(new FormData(expF));
+      download(`/exports/${kind}?` + qs(scoped({ from, to, sep })), `${kind}-${from}-${to}.csv`);
+    } }, icon(ic), el('span', { className: 'label', textContent: t('adm.exp.download') })))));
+}
 
 // ---------- Ko'chirishlar (task 52): moving stock between the organisation's stores. A manager of either store or the
 // owner drafts; the sending side sends (the units leave at once); the receiving store's staff receive it in the staff app.

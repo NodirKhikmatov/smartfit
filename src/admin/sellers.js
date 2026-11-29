@@ -16,7 +16,7 @@ const RANGE_MAX = 366;
 export const commission = (sum, percent) => Math.floor((Math.max(0, sum) * (percent ?? 0)) / 100);
 
 // ?from&to = Tashkent days (inclusive); default this month so far.
-function period({ from, to }) {
+export function period({ from, to }) {
   const today = dayKey(Date.now());
   const p = { from: from || `${today.slice(0, 8)}01`, to: to || today };
   const ok = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(dayStart(v)) && dayKey(dayStart(v)) === v;

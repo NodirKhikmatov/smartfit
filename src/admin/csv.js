@@ -23,14 +23,18 @@ export function parseCsv(text) {
   return rows;
 }
 
-// Rows → CSV for Excel: UTF-8 BOM, ';' (the list separator of ru/uz Excel), every cell quoted.
+// One CSV row (with its CRLF) for Excel: every cell quoted; sep = ';' (the list separator of ru/uz Excel) or ','.
 // A cell starting with = + - @ tab or CR would run as a formula when opened, so it gets a leading apostrophe.
 // A number is never a formula, so a negative one stays a number (task 39: a points correction down).
+const cell = (v) => {
+  let s = String(v ?? '');
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+export const BOM = '\uFEFF';
+export const csvLine = (row, sep = ';') => `${row.map(cell).join(sep)}\r\n`;
+
+// Rows → a whole CSV file: UTF-8 BOM, ';'.
 export function toCsv(rows) {
-  const cell = (v) => {
-    let s = String(v ?? '');
-    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+  return BOM + rows.map((r) => csvLine(r)).join('');
 }

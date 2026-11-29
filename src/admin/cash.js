@@ -30,41 +30,65 @@ export const methodOf = (o) => {
 const upSec = (ms) => Math.ceil(ms / 1000) * 1000;
 
 // The numbers for one store over [start, end).
-export async function dayNumbers(db, storeId, { start, end }) {
-  const sales = Object.fromEntries(METHODS.map((m) => [m, { orders: 0, sum: 0 }]));
-  const refunds = Object.fromEntries(METHODS.map((m) => [m, 0]));
-  let points = 0, discounts = 0;
-  const cols = ['total', 'paid_with', 'payment_method'];
-  for (const o of await db('orders').where({ store_id: storeId }).where('paid_at', '>=', iso(start)).where('paid_at', '<', iso(end))
-    .select(...cols, 'points_discount', 'bundle_discount', 'promo_discount')) {
-    const s = sales[methodOf(o)];
+export async function dayNumbers(db, storeId, w) {
+  return (await numbersBy(db, storeId, w, [0], () => 0)).get(0);
+}
+
+// The same numbers bucketed: keys = the buckets to fill, keyOf(ms) = the bucket of an event at ms (task 66: per day).
+// Task 66 also adds: items (units of the orders paid), delivery (fees of orders paid − fees of paid orders cancelled)
+// and gift_back (what went back on gift cards: a return's card part, a cancelled order's whole card part).
+// shortcut: reads every order of the store in [start, end) into memory; fine for a shop's year, page it past ~100k orders.
+export async function numbersBy(db, storeId, { start, end }, keys, keyOf) {
+  const blank = () => ({ sales: Object.fromEntries(METHODS.map((m) => [m, { orders: 0, sum: 0 }])), refunds: Object.fromEntries(METHODS.map((m) => [m, 0])),
+    points: 0, discounts: 0, items: 0, delivery: 0,
+    // Task 62: gift cards, apart from the orders. Cards sold here (cash ones are in the drawer) and what cards paid of
+    // orders paid here (no money moved then: it came in when the card was sold, maybe in another store of the organisation).
+    gift: { sales: Object.fromEntries(GIFT_WITH.map((m) => [m, { cards: 0, sum: 0 }])), sales_total: 0, paid: { orders: 0, sum: 0 } }, gift_back: 0 });
+  const out = new Map(keys.map((k) => [k, blank()]));
+  const at = (v) => out.get(keyOf(msOf(v))) ?? blank(); // an event outside the keys is dropped
+  const cols = ['o.total', 'o.paid_with', 'o.payment_method', 'o.delivery_fee', 'o.gift_paid'];
+  const units = db('order_items').groupBy('order_id').select('order_id').sum({ units: 'quantity' });
+  for (const o of await db('orders as o').leftJoin(units.as('i'), 'i.order_id', 'o.id').where('o.store_id', storeId).where('o.paid_at', '>=', iso(start)).where('o.paid_at', '<', iso(end))
+    .select(...cols, 'o.paid_at', 'o.points_discount', 'o.bundle_discount', 'o.promo_discount', 'i.units')) {
+    const n = at(o.paid_at), s = n.sales[methodOf(o)];
     s.orders++;
     s.sum += o.total;
-    points += o.points_discount;
-    discounts += o.bundle_discount + o.promo_discount;
+    n.points += o.points_discount;
+    n.discounts += o.bundle_discount + o.promo_discount;
+    n.items += Number(o.units ?? 0);
+    n.delivery += o.delivery_fee;
+    if (o.gift_paid > 0) {
+      n.gift.paid.orders++;
+      n.gift.paid.sum += o.gift_paid;
+    }
   }
-  for (const o of await db('orders').where({ store_id: storeId }).where('cancelled_at', '>=', iso(start)).where('cancelled_at', '<', iso(end)).select(...cols)) {
-    refunds[methodOf(o)] += o.total;
+  for (const o of await db('orders as o').where('o.store_id', storeId).where('o.cancelled_at', '>=', iso(start)).where('o.cancelled_at', '<', iso(end)).select(...cols, 'o.cancelled_at')) {
+    const n = at(o.cancelled_at);
+    n.refunds[methodOf(o)] += o.total;
+    n.delivery -= o.delivery_fee;
+    n.gift_back += o.gift_paid;
   }
   for (const x of await db('order_returns as x').join('orders as o', 'o.id', 'x.order_id').where('o.store_id', storeId).where('x.kind', 'return')
-    .where('x.created_at', '>=', dbTime(upSec(start))).where('x.created_at', '<', dbTime(upSec(end))).select('x.refund', 'o.paid_with', 'o.payment_method')) {
-    refunds[methodOf(x)] += x.refund;
+    .where('x.created_at', '>=', dbTime(upSec(start))).where('x.created_at', '<', dbTime(upSec(end))).select('x.refund', 'x.gift_back', 'x.created_at', 'o.paid_with', 'o.payment_method')) {
+    const n = at(x.created_at);
+    n.refunds[methodOf(x)] += x.refund;
+    n.gift_back += x.gift_back;
   }
-  // Task 62: gift cards, apart from the orders. Cards sold here (cash ones are in the drawer) and what cards paid of
-  // orders paid here (no money moved then: it came in when the card was sold, maybe in another store of the organisation).
-  const gift = { sales: Object.fromEntries(GIFT_WITH.map((m) => [m, { cards: 0, sum: 0 }])), sales_total: 0, paid: { orders: 0, sum: 0 } };
-  for (const c of await db('gift_cards').where({ store_id: storeId }).where('created_at', '>=', iso(start)).where('created_at', '<', iso(end)).select('amount', 'paid_with')) {
-    const s = gift.sales[c.paid_with];
+  for (const c of await db('gift_cards').where({ store_id: storeId }).where('created_at', '>=', iso(start)).where('created_at', '<', iso(end)).select('amount', 'paid_with', 'created_at')) {
+    const g = at(c.created_at).gift, s = g.sales[c.paid_with];
     if (!s) continue;
     s.cards++;
     s.sum += c.amount;
-    gift.sales_total += c.amount;
+    g.sales_total += c.amount;
   }
-  const [gp] = await db('orders').where({ store_id: storeId }).where('paid_at', '>=', iso(start)).where('paid_at', '<', iso(end)).where('gift_paid', '>', 0).count({ n: '*' }).sum({ s: 'gift_paid' });
-  gift.paid = { orders: Number(gp.n), sum: Number(gp.s ?? 0) };
   const sum = (vals) => vals.reduce((a, b) => a + b, 0);
-  const salesTotal = sum(Object.values(sales).map((s) => s.sum)), refundsTotal = sum(Object.values(refunds));
-  return { sales, refunds, points, discounts, sales_total: salesTotal, refunds_total: refundsTotal, net: salesTotal - refundsTotal, gift, expected_cash: sales.cash.sum - refunds.cash + gift.sales.cash.sum };
+  for (const n of out.values()) {
+    n.sales_total = sum(Object.values(n.sales).map((s) => s.sum));
+    n.refunds_total = sum(Object.values(n.refunds));
+    n.net = n.sales_total - n.refunds_total;
+    n.expected_cash = n.sales.cash.sum - n.refunds.cash + n.gift.sales.cash.sum;
+  }
+  return out;
 }
 
 // Where the day starts: midnight, or the previous day's closing if that came before midnight.
