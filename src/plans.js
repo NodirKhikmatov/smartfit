@@ -6,7 +6,7 @@
 import { fail, dayKey } from './admin/routes.js'; // used at call time only (routes.js imports this file too)
 import { BUILTIN } from './db/migrations/023_categories.js';
 
-export const FEATURES = ['stylist', 'instalments', 'points', 'tryon', 'offers'];
+export const FEATURES = ['stylist', 'instalments', 'points', 'tryon', 'offers', 'gifts']; // task 62: selling gift cards
 export const LIMITS = ['stores', 'products', 'kiosks', 'team'];
 // team = active admins of the organisation + its open invites; kiosks = devices seen in the last 7 days.
 export const PLANS = {
@@ -22,7 +22,7 @@ const DAY_MS = 86400000;
 const KIOSK_WINDOW_MS = 7 * DAY_MS; // the heartbeat forgets a device after a week (kiosk.js)
 const PLAN_KEY = { start: 'adm.plan.n_start', pro: 'adm.plan.n_pro', biznes: 'adm.plan.n_biznes' };
 const LIMIT_KEY = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team' };
-const FEATURE_KEY = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers' };
+const FEATURE_KEY = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers', gifts: 'adm.plan.f_gifts' };
 const iso = (ms) => new Date(ms).toISOString();
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;

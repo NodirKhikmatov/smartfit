@@ -533,3 +533,7 @@ dialog.mirror:not([open]) { display: none; }
 .mirror-stage > .mirror-live, .mirror-stage > .mirror-ar { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .mirror-ar { transform: scaleX(-1); pointer-events: none; }
 .mirror-wait.mirror-text { max-width: none; }
+
+/* Task 62: the gift card balance page (/g). */
+.gift-check { display: grid; gap: var(--s-3); padding: var(--s-4); margin-bottom: var(--s-4); }
+.gift-check .field, .gift-check p { margin: 0; }

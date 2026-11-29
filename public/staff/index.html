@@ -40,6 +40,7 @@
     <button type="button" class="chip" data-tab="orders"><span data-i18n="staff.tab.orders"></span> <span class="count-pill" id="nOrders" hidden></span></button>
     <button type="button" class="chip" data-tab="low"><span data-i18n="staff.tab.low"></span> <span class="count-pill" id="nLow" hidden></span></button>
     <button type="button" class="chip" data-tab="sales"><span data-i18n="staff.tab.sales"></span></button>
+    <button type="button" class="chip" data-tab="gift"><span data-i18n="staff.tab.gift"></span></button>
   </div>
   <main id="main">
     <p class="notice" id="sound"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#info"></use></svg><span><span data-i18n="staff.sound_text"></span> <button type="button" id="soundOn" data-i18n="staff.sound_on"></button></span></p>
@@ -121,6 +122,34 @@
         <div class="actions" id="ssActions"></div>
       </div>
     </section>
+    <!-- Task 62: selling a gift card. The code is shown once, with its QR card to print -->
+    <section id="gift" data-section hidden>
+      <h2 data-i18n="staff.gift.title"></h2>
+      <p class="notice" id="giftOff" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#info"></use></svg><span></span></p>
+      <form id="giftForm" class="card stock-card" novalidate hidden>
+        <label class="field" id="giftStoreWrap" hidden><span data-i18n="common.store"></span> <select name="store"></select></label>
+        <fieldset>
+          <legend data-i18n="staff.gift.amount"></legend>
+          <div class="chips" id="giftAmounts" role="group" data-i18n-aria-label="staff.gift.amount"></div>
+        </fieldset>
+        <p class="hint" id="giftValid"></p>
+        <p class="error" id="giftError" role="alert"></p>
+        <div class="actions">
+          <button type="button" class="primary" id="giftCash"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#cash"></use></svg><span data-i18n="staff.gift.sell_cash"></span></button>
+          <button type="button" id="giftCard"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#wallet"></use></svg><span data-i18n="staff.gift.sell_card"></span></button>
+        </div>
+      </form>
+      <div id="giftSold" class="card stock-card" hidden>
+        <p class="notice warn"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#alert"></use></svg><span data-i18n="staff.gift.once"></span></p>
+        <div class="gift-qr" id="giftQr"></div>
+        <p class="gift-code" id="giftCode"></p>
+        <p class="muted" id="giftSoldText"></p>
+        <div class="actions">
+          <button type="button" class="primary" id="giftPrint"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#print"></use></svg><span data-i18n="staff.gift.print"></span></button>
+          <button type="button" id="giftNext" data-i18n="staff.gift.next"></button>
+        </div>
+      </div>
+    </section>
     <!-- Task 50: "Mening sotuvlarim": the signed-in member's own sales and commission, nobody else's -->
     <section id="sales" data-section hidden>
       <h2 data-i18n="staff.sales.title"></h2>
@@ -131,5 +160,18 @@
     </section>
   </main>
 </div>
+<!-- Task 62: the customer pays (part of) a waiting order with the shop's gift card -->
+<dialog id="giftPayDlg" aria-labelledby="giftPayTitle">
+  <form id="giftPayForm" method="dialog" novalidate>
+    <h2 id="giftPayTitle"></h2>
+    <label class="field"><span data-i18n="kiosk.gift.label"></span> <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required aria-describedby="giftPayHint"></label>
+    <p class="hint" id="giftPayHint" data-i18n="staff.gift.pay_hint"></p>
+    <p class="error" id="giftPayError" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="giftPayCancel" data-i18n="common.cancel"></button>
+      <button class="primary" id="giftPayGo" data-i18n="kiosk.promo.apply"></button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

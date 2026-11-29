@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 import { createAdmin, createAdminRouter } from '../src/admin/routes.js';
 import { flushDemoRequests } from '../src/notify/telegram.js';
+import { sellGift } from '../src/cart/gift.js';
 import { landingLooks, LANDING_TEMPS } from '../src/landing.js';
 import { requiredCategories } from '../src/recommend/engine.js';
 
@@ -101,7 +102,10 @@ async function orgBRecords() {
   const [{ id: transfer }] = await db('transfers').insert({ organization_id: orgB, from_store_id: b1, to_store_id: b2, status: 'sent' }).returning('id');
   const [{ id: item }] = await db('transfer_items').insert({ transfer_id: transfer, product_id: product.id, to_product_id: bCopy, size: 'M', quantity: 2, received: 1 }).returning('id');
   await db('transfer_scans').insert({ key: 'orgb-trscan-000000001', transfer_id: transfer, item_id: item, quantity: 1 });
-  return { product, order, fitting, invite, key, member, promo, profile, offer, review, count, b2, bCopy, transfer };
+  // Task 62: org B sells gift cards and one was sold at b1.
+  await db('organizations').where({ id: orgB }).update({ gift_on: true });
+  const gift = await db.transaction((trx) => sellGift(trx, { orgId: orgB, storeId: b1, amount: 100000, paidWith: 'cash', adminId: member.id, months: 12 }));
+  return { product, order, fitting, invite, key, member, promo, profile, offer, review, count, b2, bCopy, transfer, gift };
 }
 
 // The isolation walk: every admin route, called by org A's owner against org B's records. A route not listed here
@@ -159,6 +163,29 @@ test('org isolation: an owner of org A never reads or changes org B, on every ad
     'POST /orders/:id/pay': async () => refused(await admin('POST', `/orders/${B.order.id}/pay`, { method: 'cash' }, ownerA)),
     'POST /orders/:id/status': async () => refused(await admin('POST', `/orders/${B.order.id}/status`, { status: 'cancelled' }, ownerA)),
     'POST /orders/:id/returns': async () => refused(await admin('POST', `/orders/${B.order.id}/returns`, { key: 'b'.repeat(32), item_id: B.order.items[0].id, kind: 'return', reason: 'too_small', quantity: 1, restock: true }, ownerA)),
+    // Task 62: org B's cards are not org A's to list, sell, correct or take at A's till.
+    'POST /orders/:id/gift': async () => refused(await admin('POST', `/orders/${B.order.id}/gift`, { code: B.gift.code }, ownerA)),
+    'GET /gift-cards/options': async () => refused(await admin('GET', `/gift-cards/options?store_id=${b1}`, undefined, ownerA)),
+    'PATCH /gift-cards/settings': async () => {
+      refused(await admin('PATCH', '/gift-cards/settings', { store_id: b1, on: false }, ownerA));
+      assert.equal((await db('organizations').where({ id: orgB }).first()).gift_on, db.client.config.client === 'pg' ? true : 1);
+    },
+    'POST /gift-cards': async () => refused(await admin('POST', '/gift-cards', { store_id: b1, amount: 100000, paid_with: 'cash' }, ownerA)),
+    'GET /gift-cards': async () => {
+      for (const q of ['', `?store_id=${b1}`]) {
+        const r = await admin('GET', `/gift-cards${q}`, undefined, ownerA);
+        noB(r);
+        assert.equal(r.body.totals.sold, 0, 'no org B card in the totals');
+      }
+    },
+    'GET /gift-cards/export': async () => {
+      for (const q of ['', `?store_id=${b1}`]) assert.ok(!String((await admin('GET', `/gift-cards/export${q}`, undefined, ownerA)).body).includes(`…${B.gift.card.last4}`));
+    },
+    'GET /gift-cards/:id': async () => refused(await admin('GET', `/gift-cards/${B.gift.card.id}`, undefined, ownerA)),
+    'POST /gift-cards/:id/adjust': async () => {
+      refused(await admin('POST', `/gift-cards/${B.gift.card.id}/adjust`, { amount: -1000, reason: 'test' }, ownerA));
+      assert.equal((await db('gift_cards').where({ id: B.gift.card.id }).first()).balance, 100000);
+    },
     'GET /fitting': async () => noB(await admin('GET', '/fitting', undefined, ownerA)),
     'POST /fitting/:id/done': async () => refused(await admin('POST', `/fitting/${B.fitting}/done`, {}, ownerA)),
     'POST /fitting/:id/accept': async () => refused(await admin('POST', `/fitting/${B.fitting}/accept`, {}, ownerA)),
@@ -614,7 +641,7 @@ test('migration 012: existing stores, owners, managers and invites land in one d
       app.close();
     }
     // Down: back to 011 shape (store-less owners go), and up again.
-    for (let i = 44; i > 12; i--) await m.migrate.down(); // 044 … 013
+    for (let i = 45; i > 12; i--) await m.migrate.down(); // 045 … 013
     await m.migrate.down();
     assert.ok(!('organization_id' in (await m('stores').first())));
     assert.equal(await m('admins').where({ email: 'new.owner@old.uz' }).first(), undefined);

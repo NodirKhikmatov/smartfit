@@ -313,3 +313,6 @@ dialog h2 { margin-bottom: var(--s-3); }
 .review-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .review-reply { padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--sunken); }
 .review-reply p { margin: var(--s-1) 0 0; }
+
+/* Off-screen frame the admin and staff apps print from (labels, receipts, gift cards). */
+.print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }

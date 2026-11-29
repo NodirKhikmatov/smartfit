@@ -436,6 +436,25 @@ test('every mutating admin route writes an audit row', async () => {
       return admin('PATCH', '/points', { cashback_percent: g.cashback_percent === 5 ? 6 : 5 }, ownerToken);
     }],
     // Task 39: an owner's correction of a customer's points.
+    // Task 62: gift cards — the setting, a sale, a correction and a card at the till.
+    'PATCH /gift-cards/settings': ['org.gifts', async () => {
+      const g = (await admin('GET', `/gift-cards/options?store_id=${tashkent}`, undefined, ownerToken)).body;
+      return admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true, months: g.months === 12 ? 6 : 12 }, ownerToken);
+    }],
+    'POST /gift-cards': ['gift.sell', async () => {
+      await admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true }, ownerToken);
+      return admin('POST', '/gift-cards', { store_id: tashkent, amount: 100000, paid_with: 'cash' }, managerToken);
+    }],
+    'POST /gift-cards/:id/adjust': ['gift.adjust', async () => {
+      await admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true }, ownerToken);
+      const c = (await admin('POST', '/gift-cards', { store_id: tashkent, amount: 100000, paid_with: 'card' }, managerToken)).body;
+      return admin('POST', `/gift-cards/${c.id}/adjust`, { amount: -5000, reason: 'Xato sotuv' }, ownerToken);
+    }],
+    'POST /orders/:id/gift': ['order.gift', async () => {
+      await admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true }, ownerToken);
+      const c = (await admin('POST', '/gift-cards', { store_id: tashkent, amount: 100000, paid_with: 'cash' }, managerToken)).body;
+      return admin('POST', `/orders/${(await pendingOrder()).id}/gift`, { code: c.code }, managerToken);
+    }],
     'POST /points/adjust': ['points.adjust', async () => {
       const store = await db('stores').where({ id: tashkent }).first('organization_id');
       const [{ id }] = await db('customer_profiles').insert({ organization_id: store.organization_id, telegram_user_id: Date.now(), phone: '+998901119999', name: 'Walk', consent_at: new Date().toISOString() }).returning('id');

@@ -63,6 +63,7 @@ What phase 3 (tasks 23–28, features seen in similar products) added:
   sweep in the server writes the expired part as an `expire` ledger row, and with the bot on the customer gets one
   Telegram reminder 7 days before. The owner can add or remove points for one customer with a reason (never below
   zero; audited). The customer list has a search by name or phone and a CSV export.
+- **Gift cards (62):** a shop's own "sovg'a kartasi", sold at the till, paid with at checkout or the till (see below).
 
 Stack: Node.js 22 + Express 5, Knex with PostgreSQL in production (SQLite file in development), vanilla JS frontend,
 Caddy for HTTPS.
@@ -117,7 +118,7 @@ docker stop smartfit-testpg
 | `DOMAIN` | `localhost` | docker compose only: the HTTPS domain Caddy serves and gets a certificate for. |
 | `NODE_ENV` | empty | `production` requires `ADMIN_TOKEN_SECRET` and blocks `npm run seed`. compose sets it. |
 | `TRUST_PROXY` | empty | Number of reverse proxies in front of the app. compose sets `1` (Caddy), so client IPs (login lock, rate limits, open-cart cap) and `https` (QR links) are right. Leave empty when the app is reached directly. |
-| `RATE_RECOMMEND_PER_MIN`, `RATE_SIZE_PER_MIN`, `RATE_CART_PER_MIN`, `RATE_LOGIN_PER_MIN`, `RATE_KIOSK_PER_MIN`, `RATE_PIN_PER_MIN`, `RATE_DEMO_PER_MIN`, `RATE_FUNNEL_PER_MIN`, `RATE_CATALOG_PER_MIN`, `RATE_PROMO_PER_MIN`, `RATE_PROFILE_PER_MIN`, `RATE_PROFILE_POLL_PER_MIN`, `RATE_SCAN_PER_MIN`, `RATE_MALL_PER_MIN`, `RATE_OFFER_PER_MIN`, `RATE_MALL_EVENT_PER_MIN`, `RATE_TRYON_PER_MIN`, `RATE_REVIEW_PER_MIN` | 60, 30, 300, 20, 600, 5, 3, 120, 300, 20, 20, 300, 120, 300, 60, 120, 4, 10 | Per-IP token buckets (requests per minute, bursts up to the same number) on `/api/recommend`, `/api/size`, `/api/cart/*`, admin login, the kiosk heartbeat, the kiosk exit PIN, the landing page's demo form, the customer funnel events (`/api/funnel`), the catalogue (`/api/catalog/*`), promo code tries (`POST /api/cart/:token/promo`), new profile links / kiosk login QRs and the profile page (`/api/profile/*`), the screens waiting for the bot (`GET /api/profile/token/*`), garment QR label scans (`GET /q/*`; over the limit the phone is still redirected, the scan just isn't logged), the mall screen's directory and search (`/api/malls/*`), offer shown / tapped counts (`POST /api/offers/events`; each offer also counts once per IP every 30 s), the mall screen's analytics counts (`POST /api/mall-events`), AI try-on pictures (`POST /api/tryon`, each one paid), and review submits (`POST /api/orders/:token/reviews`). Over the limit → `429` with `Retry-After`. `0` = off. Every phone on the shop Wi-Fi shares the kiosk's public IP, so keep them generous. |
+| `RATE_RECOMMEND_PER_MIN`, `RATE_SIZE_PER_MIN`, `RATE_CART_PER_MIN`, `RATE_LOGIN_PER_MIN`, `RATE_KIOSK_PER_MIN`, `RATE_PIN_PER_MIN`, `RATE_DEMO_PER_MIN`, `RATE_FUNNEL_PER_MIN`, `RATE_CATALOG_PER_MIN`, `RATE_PROMO_PER_MIN`, `RATE_PROFILE_PER_MIN`, `RATE_PROFILE_POLL_PER_MIN`, `RATE_SCAN_PER_MIN`, `RATE_MALL_PER_MIN`, `RATE_OFFER_PER_MIN`, `RATE_MALL_EVENT_PER_MIN`, `RATE_TRYON_PER_MIN`, `RATE_REVIEW_PER_MIN`, `RATE_GIFT_PER_MIN` | 60, 30, 300, 20, 600, 5, 3, 120, 300, 20, 20, 300, 120, 300, 60, 120, 4, 10, 10 | Per-IP token buckets (requests per minute, bursts up to the same number) on `/api/recommend`, `/api/size`, `/api/cart/*`, admin login, the kiosk heartbeat, the kiosk exit PIN, the landing page's demo form, the customer funnel events (`/api/funnel`), the catalogue (`/api/catalog/*`), promo code tries (`POST /api/cart/:token/promo`), new profile links / kiosk login QRs and the profile page (`/api/profile/*`), the screens waiting for the bot (`GET /api/profile/token/*`), garment QR label scans (`GET /q/*`; over the limit the phone is still redirected, the scan just isn't logged), the mall screen's directory and search (`/api/malls/*`), offer shown / tapped counts (`POST /api/offers/events`; each offer also counts once per IP every 30 s), the mall screen's analytics counts (`POST /api/mall-events`), AI try-on pictures (`POST /api/tryon`, each one paid), review submits (`POST /api/orders/:token/reviews`), and gift card codes (`POST /api/cart/:token/gift`, the `/g` balance page's `POST /api/gift/balance`). Over the limit → `429` with `Retry-After`. `0` = off. Every phone on the shop Wi-Fi shares the kiosk's public IP, so keep them generous. |
 | `MAX_OPEN_CARTS_PER_IP` | 30 | Live carts (each holds stock for 15 min) one client IP may have at once; the next new cart → `429 too_many_carts`. Unpaid other-store reservations (task 25, held 3 h) count against the same cap (`429 too_many_reserves`). `0` = off. |
 | `ERROR_WEBHOOK_URL` | empty | Optional error monitoring: every error log line is POSTed as JSON `{text, content, level, time}` (works with Slack, Discord and Mattermost incoming webhooks), at most 10 a minute. |
 
@@ -551,6 +552,21 @@ each scan makes those units sellable there at once. "Finish" marks it received; 
 nothing of which has been received yet, can be cancelled; a sent one's units go back to the sending store. Each line keeps
 the product's cost at sending, and the receiving product's cost becomes the weighted average (as at receiving); a cancel
 averages it back the same way. Every step writes stock movements ("Ko'chirish № n: A → B" in the product's history).
+
+## Gift cards (task 62)
+
+Admin → Sozlamalar → "Sovg'a kartalari" (owner or manager; Pro and Biznes plans): turn selling on, the amounts the
+cashier may sell and the validity (months, default 12). The cashier sells one in the staff app ("Sovg'a kartasi" tab) or
+admin, for cash or card; the 16-character code is shown **once** with a QR card to print (the QR opens `/g#<code>`, the
+balance page; the `#` part never reaches the server). Only its sha256 and last 4 characters are stored. The customer
+pays with it at checkout on the kiosk / phone ("Sovg'a kartasi kodi" next to the promo code) or at the till ("Sovg'a
+kartasi" on a waiting cashier order); it pays the goods after points, never the delivery fee, and the rest is paid as
+usual. Any store of the organisation takes it, no other store does; in a mall cart it pays only its own shop's order. A
+cancelled, expired-unpaid or refunded order and a return put the card's part back; an hourly sweep writes what is left
+on an expired card as an `expire` movement. The list shows sold / used / left / expired per card with CSV; the owner can
+correct a balance with a reason (never below zero; audited). Day closing counts card sales (cash ones are in the drawer)
+and what cards paid of orders apart from the orders' money. Turning selling off or a plan without it stops sales only:
+cards already sold are always accepted.
 
 ## Launch checklist
 

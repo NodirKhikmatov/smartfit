@@ -300,6 +300,9 @@ export async function keepShown(db, rec, sets) {
 // Public store list for the customer app's store picker (audit U10): names only.
 // GET /:id also gives the attract screen up to 4 photos of items in stock now that suit today's weather.
 const LOOK = ['outerwear', 'top', 'bottom', 'shoes'];
+const giftsTaken = async (db, orgId) => orgId != null && Boolean(await db('organizations').where({ id: orgId, gift_on: true }).first('id')
+  || await db('gift_cards').where({ organization_id: orgId }).where('balance', '>', 0).first('id'));
+
 export function createStoreRouter(db, { weather, profiles = false, tryon = null }) {
   const r = express.Router();
   r.get('/', async (req, res) => {
@@ -323,6 +326,8 @@ export function createStoreRouter(db, { weather, profiles = false, tryon = null 
     res.json({ id: store.id, name: store.name, city: store.city, weather: w, looks, profile: profiles && store.organization_id != null,
       categories: await shownCategories(db, id),
       offers: await storeOffers(db, id), // task 43: the shop's own current offers (no mall approval needed on its own screen)
+      // Task 62: the checkout's gift card field: cards on sale here, or any sold earlier still holding money.
+      ...((await giftsTaken(db, store.organization_id)) && { gift: true }),
       ...((await tryonOpen(db, tryon, store)) && { tryon: tryon.name, ...(tryon.outfit && { tryon_outfit: true }), ...(tryon.roles && { tryon_roles: tryon.roles }) }) }); // task 60: roles // task 58: whole outfits // task 41: the provider's name, for the consent text
   });
   return r;

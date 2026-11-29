@@ -90,3 +90,17 @@ main section[hidden] { display: none; }
 /* Task 51: the till. The sum stands out. */
 .pay-sum { display: flex; justify-content: space-between; align-items: baseline; margin: var(--s-2) 0 0; }
 .pay-sum strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+
+/* Task 62: selling a gift card. The code is shown once, large and spaced, under its QR. */
+#gift h2 { margin: 0; font-size: var(--text-lg); }
+#gift fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+#gift legend { padding: 0; margin-bottom: var(--s-2); font-weight: var(--weight-strong); }
+#giftAmounts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+#giftAmounts .chip { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#giftError:empty { display: none; }
+.gift-qr { width: min(14rem, 70%); margin: 0 auto; }
+.gift-qr svg { display: block; width: 100%; height: auto; }
+.gift-code { margin: 0; text-align: center; font: var(--weight-strong) var(--text-lg)/var(--leading-snug) ui-monospace, monospace; letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
+#giftSold .muted { margin: 0; text-align: center; }
+.pay-gift { display: flex; gap: var(--s-2); align-items: end; }
+.pay-gift .field { flex: 1; min-width: 0; }

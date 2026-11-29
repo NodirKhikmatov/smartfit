@@ -1,6 +1,6 @@
 // Task 50: who sold it. Per seller over a period: the orders they got (counted when the order got its seller), the sum,
 // the units returned and the commission. The sum is what the customer paid for the goods: the order total (already after
-// the bundle, promo code and points) without the delivery fee. Commission per order = floor(sum × percent / 100), the
+// the bundle, promo code and points) without the delivery fee; task 62: plus what a gift card paid (a refund: plus what went back on it). Commission per order = floor(sum × percent / 100), the
 // percent frozen on the order when its seller was set. A return (not an exchange) takes commission back in the period it
 // is made, so that the order keeps floor(percent × (sum − every refund so far)): partial returns add up to a full one.
 // Owners and managers read the report for their stores (?store_id narrows); every team member reads only their own
@@ -41,9 +41,9 @@ export async function sellerNumbers(db, scope, { start, end }, sellerId = null) 
   const rows = new Map();
   const row = (id) => rows.get(id) ?? rows.set(id, blank(id)).get(id);
   const sales = await own(scope(db('orders as o'))).where('o.payment_status', 'paid').whereNot('o.status', 'cancelled')
-    .where('o.seller_at', '>=', iso(start)).where('o.seller_at', '<', iso(end)).select('o.seller_id', 'o.total', 'o.delivery_fee', 'o.seller_percent');
+    .where('o.seller_at', '>=', iso(start)).where('o.seller_at', '<', iso(end)).select('o.seller_id', 'o.total', 'o.delivery_fee', 'o.gift_paid', 'o.seller_percent');
   for (const o of sales) {
-    const r = row(o.seller_id), sum = o.total - o.delivery_fee;
+    const r = row(o.seller_id), sum = o.total - o.delivery_fee + o.gift_paid; // task 62: a gift card's part was paid too
     r.orders++;
     r.sum += sum;
     r.commission += commission(sum, o.seller_percent);
@@ -52,16 +52,16 @@ export async function sellerNumbers(db, scope, { start, end }, sellerId = null) 
   const hit = own(scope(db('order_returns as x').join('orders as o', 'o.id', 'x.order_id'))).where('x.kind', 'return')
     .where('x.created_at', '>=', dbTime(start)).where('x.created_at', '<', dbTime(end)).distinct('x.order_id');
   const back = await db('order_returns as x').join('orders as o', 'o.id', 'x.order_id').where('x.kind', 'return').whereIn('x.order_id', hit)
-    .whereNot('o.status', 'cancelled').orderBy('x.id').select('x.order_id', 'x.quantity', 'x.refund', 'x.created_at', 'o.seller_id', 'o.total', 'o.delivery_fee', 'o.seller_percent');
+    .whereNot('o.status', 'cancelled').orderBy('x.id').select('x.order_id', 'x.quantity', 'x.refund', 'x.gift_back', 'x.created_at', 'o.seller_id', 'o.total', 'o.delivery_fee', 'o.gift_paid', 'o.seller_percent');
   const refunded = new Map();
   for (const x of back) {
-    const sum = x.total - x.delivery_fee, before = refunded.get(x.order_id) ?? 0, after = before + x.refund;
+    const sum = x.total - x.delivery_fee + x.gift_paid, before = refunded.get(x.order_id) ?? 0, after = before + x.refund + x.gift_back;
     refunded.set(x.order_id, after);
     const at = msOf(x.created_at);
     if (at < start || at >= end) continue;
     const r = row(x.seller_id);
     r.returns += x.quantity;
-    r.refunded += x.refund;
+    r.refunded += x.refund + x.gift_back;
     r.commission -= commission(sum - before, x.seller_percent) - commission(sum - after, x.seller_percent);
   }
   return rows;
@@ -88,7 +88,7 @@ export function sellerRoutes(r, db) {
     }).sort((a, b) => b.commission - a.commission || b.sum - a.sum || a.seller_id - b.seller_id);
     // Paid orders nobody sold yet (online, not handed over), counted on their payment day.
     const [none] = await scope(db('orders as o')).whereNull('o.seller_id').where('o.payment_status', 'paid').whereNot('o.status', 'cancelled')
-      .where('o.paid_at', '>=', iso(p.start)).where('o.paid_at', '<', iso(p.end)).count({ n: '*' }).sum({ sum: db.raw('o.total - o.delivery_fee') });
+      .where('o.paid_at', '>=', iso(p.start)).where('o.paid_at', '<', iso(p.end)).count({ n: '*' }).sum({ sum: db.raw('o.total - o.delivery_fee + o.gift_paid') });
     const totals = sellers.reduce((s, x) => {
       for (const k of ['orders', 'sum', 'returns', 'refunded', 'commission']) s[k] += x[k];
       return s;

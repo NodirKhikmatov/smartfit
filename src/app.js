@@ -8,6 +8,7 @@ import { createWeather } from './recommend/weather.js';
 import { pickStylist } from './recommend/stylist.js';
 import { createSizeRouter } from './size/size.js';
 import { createCartRouter, createOrderRouter } from './cart/cart.js';
+import { createGiftRouter } from './cart/gift.js';
 import { createMallCartRouter, createOrderGroupRouter } from './cart/mall.js';
 import { paymentConfig, paymentMethods, createPaymentRouter } from './cart/payments.js';
 import { telegramConfig, telegramLink } from './notify/telegram.js';
@@ -84,7 +85,8 @@ export function createApp(db, { uploadDir = process.env.UPLOAD_DIR || 'uploads',
   if (tryon) api.use('/tryon', bucket('tryon'), createTryonRouter(db, { provider: tryon, uploadDir, timeoutMs: tryonTimeoutMs, now }));
   api.use('/size', bucket('size'), createSizeRouter());
   const methods = paymentMethods(payments), link = telegramLink(telegram);
-  api.use('/cart', bucket('cart'), createCartRouter(db, { methods, link, maxOpenCarts: lim.openCarts, promoLimit: bucket('promo') }));
+  api.use('/cart', bucket('cart'), createCartRouter(db, { methods, link, maxOpenCarts: lim.openCarts, promoLimit: bucket('promo'), giftLimit: bucket('gift') }));
+  api.use('/gift', bucket('gift'), createGiftRouter(db)); // task 62: the balance page
   api.use('/mall-cart', bucket('cart'), createMallCartRouter(db, { maxOpenCarts: lim.openCarts })); // task 38
   api.post('/kiosk/exit', bucket('pin'));
   api.use('/kiosk', bucket('kiosk'), createKioskRouter(db));
@@ -135,6 +137,7 @@ export function createApp(db, { uploadDir = process.env.UPLOAD_DIR || 'uploads',
   // Order status page; the token in its URL must not leak to the payment provider through Referer.
   app.get('/order/:token', (req, res) => res.set('Referrer-Policy', 'no-referrer').sendFile('order.html', { root: customer }));
   app.get('/mall-order/:token', (req, res) => res.set('Referrer-Policy', 'no-referrer').sendFile('group.html', { root: customer }));
+  app.get('/g', (req, res) => res.set('Referrer-Policy', 'no-referrer').sendFile('gift.html', { root: customer })); // task 62: the code comes in the #fragment
   app.get('/profile/:token', (req, res) => res.set('Referrer-Policy', 'no-referrer').sendFile('profile.html', { root: customer }));
   app.use('/app', express.static(customer, { index: false }));
   app.use('/uploads', express.static(uploadDir, { index: false, setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff') }));

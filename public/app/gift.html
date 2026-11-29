@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uz" class="mobile">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Smart Fit</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/shared/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/shared/apple-touch-icon.png">
+<link rel="stylesheet" href="/shared/ui.css">
+<link rel="stylesheet" href="/app/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wordmark"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#logo"></use></svg>Smart Fit</div>
+  <div id="langBox"></div>
+</header>
+<!-- Task 62: a gift card's balance. The code comes from the printed QR's #fragment or is typed; it goes in a POST body only. -->
+<main class="track">
+  <h1 tabindex="-1" data-i18n="kiosk.gift.check_title"></h1>
+  <form class="card gift-check" id="form" novalidate>
+    <label class="field"><span data-i18n="kiosk.gift.label"></span> <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required aria-describedby="hint"></label>
+    <p class="hint" id="hint" data-i18n="kiosk.gift.check_hint"></p>
+    <p class="field-error" id="error" role="alert"></p>
+    <button class="primary wide" id="go" data-i18n="kiosk.gift.check"></button>
+  </form>
+  <div id="body" aria-live="polite"></div>
+</main>
+<script type="module" src="/app/gift.js"></script>
+</body>
+</html>

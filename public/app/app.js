@@ -1474,6 +1474,7 @@ function renderCartScreen() {
   if (empty) return $('cartBody').replaceChildren(el('div', { className: 'empty' }, icon('bag'), el('p', { textContent: t('kiosk.cart.empty') })));
   $('cartBody').replaceChildren(el('ul', { className: 'items lines' }, ...cart.items.map(cartLine)));
   renderPromo();
+  renderGift();
   renderPoints();
   renderSum();
 }
@@ -1593,12 +1594,51 @@ $('promoInput').addEventListener('keydown', (e) => {
   applyPromo();
 });
 $('promoRemove').onclick = () => cartAction(() => api(`/cart/${cart.token}/promo`, null, 'DELETE'));
-// Discount rows in the order the server applies them: bundle, then the promo code, then points (task 34).
-const discountRows = (bundle, promo, code, points = 0) => [
+// Discount rows in the order the server applies them: bundle, then the promo code, then points (task 34), then what
+// the gift card pays (task 62: a payment, so the total below is what is left to pay).
+const discountRows = (bundle, promo, code, points = 0, gift = 0, last4 = '') => [
   ...(bundle ? [sumRow(t('common.bundle_off'), `−${som(bundle)}`, 'off')] : []),
   ...(promo ? [sumRow(t('common.promo_off', { code }), `−${som(promo)}`, 'off')] : []),
   ...(points ? [sumRow(t('common.points_off'), `−${som(points)}`, 'off')] : []),
+  ...(gift ? [sumRow(t('common.gift_paid', { last4 }), `−${som(gift)}`, 'off')] : []),
 ];
+
+// Task 62: the shop's own gift card. The server checks the code and works out how much it pays; the screen shows that.
+// The field shows only where the shop takes cards (store.gift) or a card is already on the cart.
+function renderGift() {
+  const g = cart.gift;
+  $('giftBox').hidden = !store?.gift && !g;
+  $('giftAsk').hidden = Boolean(g);
+  $('giftOn').hidden = !g;
+  if (g) $('giftOnText').textContent = t('kiosk.gift.on', { last4: g.last4, sum: som(g.balance) });
+  $('giftMsg').textContent = g?.error ? t(g.error) : '';
+}
+async function applyGift() {
+  const input = $('giftInput'), code = input.value.trim();
+  if (!code) {
+    $('giftMsg').textContent = t('kiosk.gift.empty');
+    return input.focus();
+  }
+  $('giftApply').disabled = true;
+  try {
+    setCart(await api(`/cart/${cart.token}/gift`, { code }));
+    input.value = '';
+    toast(t('kiosk.gift.applied', { sum: som(cart.gift.balance) }));
+  } catch (err) {
+    if (err.status === 404) return cartAction(() => Promise.reject(err));
+    $('giftMsg').textContent = err.message;
+    input.focus();
+  } finally {
+    $('giftApply').disabled = false;
+  }
+}
+$('giftApply').onclick = applyGift;
+$('giftInput').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  applyGift();
+});
+$('giftRemove').onclick = () => cartAction(() => api(`/cart/${cart.token}/gift`, null, 'DELETE'));
 
 // Task 34: cashback points. The customer confirms "use my points" in their own Telegram (the same one-time login as
 // the kiosk's, with this cart's token); the server links the profile to the cart and computes how much may be used
@@ -1647,15 +1687,16 @@ async function linkPoints(e) {
   });
 }
 
+const shownTotals = () => (pointsUsed() ? cart.points.totals : cart.totals)[checkout.fulfillment.value === 'delivery' ? 'delivery' : 'pickup'];
 function renderSum() {
   const delivery = checkout.fulfillment.value === 'delivery';
   const used = pointsUsed(), d = cart.delivery, dc = cart.discounts;
-  const s = (used ? cart.points.totals : cart.totals)[delivery ? 'delivery' : 'pickup'];
+  const s = shownTotals();
   $('deliveryFields').hidden = !delivery;
   const term = renderPay(s), longest = s.instalments && lowest(s.instalments);
   $('cartSum').replaceChildren(
     sumRow(t('kiosk.checkout.items'), som(s.subtotal)),
-    ...discountRows(dc.bundle, dc.promo, dc.code?.code, used),
+    ...discountRows(dc.bundle, dc.promo, dc.code?.code, used, s.gift_paid, cart.gift?.last4),
     ...(delivery ? [sumRow(t('kiosk.checkout.delivery_in', { city: d.city }), s.delivery_fee ? som(s.delivery_fee) : t('common.free'))] : []),
     sumRow(t('common.total'), som(s.total), 'grand'),
     // Task 35: the chosen term, else the lowest monthly amount on offer.
@@ -1706,7 +1747,7 @@ checkout.addEventListener('submit', async (e) => {
   $('placeOrder').disabled = true;
   try {
     const r = await api(`/cart/${cart.token}/checkout`, {
-      fulfillment: f.fulfillment.value, name: f.fullname.value, phone: f.phone.value, points: pointsUsed(),
+      fulfillment: f.fulfillment.value, name: f.fullname.value, phone: f.phone.value, points: pointsUsed(), gift: shownTotals().gift_paid ?? 0,
       ...(picked('payment') === 'instalment' ? { payment: 'cashier', instalment: Number(picked('term')) } : { payment: picked('payment') || 'cashier' }),
       ...(delivery && { address: f.address.value, ...(pin && { lat: pin.lat, lon: pin.lng }) }),
     });
@@ -1715,7 +1756,7 @@ checkout.addEventListener('submit', async (e) => {
     showDone(r.order, r.payment, r.notify, r.track);
   } catch (err) {
     if (err.status === 404) return cartAction(() => Promise.reject(err));
-    if (/^points_|^instalment_/.test(err.code)) await cartAction(() => api(`/cart/${cart.token}`)); // the balance or cap changed: show the new numbers
+    if (/^points_|^instalment_|^gift_/.test(err.code)) await cartAction(() => api(`/cart/${cart.token}`)); // the balance or cap changed: show the new numbers
     $('checkoutError').textContent = err.message;
   } finally {
     $('placeOrder').disabled = false;
@@ -1729,7 +1770,7 @@ function showDone(o, pay = { method: 'cashier' }, notify = null, track = null) {
   $('doneBody').replaceChildren(
     el('div', { className: 'sum card' },
       ...o.items.map((i) => sumRow(`${productName(i)} · ${sizeName(i.size)}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`, som(i.unit_price * i.quantity))),
-      ...discountRows(o.bundle_discount, o.promo_discount, o.promo_code, o.points_discount),
+      ...discountRows(o.bundle_discount, o.promo_discount, o.promo_code, o.points_discount, o.gift_paid, o.gift_last4),
       ...(o.fulfillment === 'delivery' ? [sumRow(t('kiosk.done.delivery'), o.delivery_fee ? som(o.delivery_fee) : t('common.free'))] : []),
       sumRow(t('common.total'), som(o.total), 'grand'),
       ...(o.instalment_months ? [el('p', { className: 'meta', textContent: t('kiosk.inst.item', { sum: som(o.instalment_monthly), n: o.instalment_months }) })] : [])),

@@ -18,6 +18,7 @@ import { termsOf, plan, monthly } from './instalment.js';
 import { allows, shopOpen } from '../plans.js';
 import { orderLines } from '../reviews.js';
 import { moved } from '../movements.js';
+import { findGift, giftProblem, takeGift, spendGift, refundGift } from './gift.js';
 
 export const HOLD_MS = 15 * 60 * 1000;
 export const HANDOFF_MS = 5 * 60 * 1000; // how long the kiosk's "continue on your phone" QR works
@@ -36,9 +37,10 @@ export function deliveryFee(store, subtotal, fulfillment) {
 }
 // discount (task 26) = bundle + promo; the free-delivery threshold looks at what the customer pays for the goods.
 // points (task 34) pay part of the goods after that; they don't change the delivery fee and never pay it.
-export const totals = (store, subtotal, fulfillment, discount = 0, points = 0) => {
+// gift (task 62) = what a gift card pays of the goods after points; total is what is left to pay in money.
+export const totals = (store, subtotal, fulfillment, discount = 0, points = 0, gift = 0) => {
   const delivery_fee = deliveryFee(store, subtotal - discount, fulfillment);
-  return { subtotal, delivery_fee, total: subtotal - discount - points + delivery_fee };
+  return { subtotal, delivery_fee, ...(gift && { gift_paid: gift }), total: subtotal - discount - points - gift + delivery_fee };
 };
 
 // Takes n units of free stock; false when fewer than n are free.
@@ -92,6 +94,7 @@ export async function cancelPending(trx, orderId, now = Date.now(), { expiredOnl
   await release(trx, await trx('order_items').where({ order_id: orderId }));
   await releasePromo(trx, orderId);
   await refundSpent(trx, orderId);
+  await refundGift(trx, orderId); // task 62
   await trx('payment_transactions').where({ order_id: orderId, state: 1 }).update({ state: -1, reason: 4, cancel_time: now });
   return true;
 }
@@ -108,6 +111,7 @@ async function cancelPaid(trx, orderId) {
   }
   await releasePromo(trx, orderId);
   await refundSpent(trx, orderId);
+  await refundGift(trx, orderId); // task 62
   return true;
 }
 
@@ -229,8 +233,10 @@ export async function cartView(db, cart, payments) {
   const points = await cartPoints(db, cart, store, pr.goods);
   // Task 35: with instalments on, every totals object carries each term's monthly amount for its own total.
   const terms = termsOf(store);
+  // Task 62: a gift card on the cart pays what it can of the goods after points (each totals object says how much).
+  const gift = await cartGift(db, cart, store);
   const sums = (f, pts = 0) => {
-    const t = totals(store, pr.subtotal, f, off, pts);
+    const t = totals(store, pr.subtotal, f, off, pts, gift && !gift.error ? Math.min(gift.balance, pr.goods - pts) : 0);
     const instalments = plan(terms, t.total);
     return instalments ? { ...t, instalments } : t;
   };
@@ -248,7 +254,13 @@ export async function cartView(db, cart, payments) {
     // Task 34: null when points are off in this organisation. linked = a profile confirmed "use my points" for this cart;
     // max = what checkout accepts as `points` now, and totals = the totals when that much is used.
     ...(points && { points: { ...points, totals: { pickup: withPoints('pickup'), delivery: withPoints('delivery') } } }),
+    gift, // task 62: { last4, balance, expires_at, error } or null
   };
+}
+
+async function cartGift(q, cart, store) {
+  const c = cart.gift_card_id ? await q('gift_cards').where({ id: cart.gift_card_id }).first() : null;
+  return c && { last4: c.last4, balance: c.balance, expires_at: stamp(c.expires_at), error: giftProblem(c, store.organization_id) };
 }
 
 async function cartPoints(q, cart, store, goods) {
@@ -263,10 +275,11 @@ export async function orderView(db, order) {
   const items = await db('order_items as i').join('products as p', 'p.id', 'i.product_id').where('i.order_id', order.id).orderBy('i.id')
     .select('i.id', 'i.product_id', 'p.name', 'p.name_ru', 'p.category', 'p.sizes', 'p.color', 'p.shelf_location', 'i.size', 'i.quantity', 'i.unit_price', 'i.discount', 'i.returned', 'i.fit');
   const { id, number, store_id, customer_name, phone, fulfillment, address, lat, lon, status, payment_status, payment_method, subtotal, delivery_fee, total, promo_code, promo_discount, bundle_discount, points_discount,
-    instalment_months, instalment_percent, instalment_monthly, group_number, paid_with } = order;
+    instalment_months, instalment_percent, instalment_monthly, group_number, paid_with, gift_paid, gift_last4 } = order;
   return {
     id, number, store_id, customer_name, phone, fulfillment, address, lat, lon, status, payment_status, payment_method, paid_with: paid_with ?? null, subtotal, delivery_fee, total,
     promo_code, promo_discount, bundle_discount, points_discount, instalment_months, instalment_percent, instalment_monthly,
+    gift_paid: gift_paid ?? 0, gift_last4: gift_last4 ?? null, // task 62
     group_number: group_number ?? null, // task 38: the mall order this shop's order is part of
     expires_at: stamp(order.expires_at), paid_at: stamp(order.paid_at), created_at: stamp(order.created_at), items,
   };
@@ -316,20 +329,23 @@ export function parseItems(items) {
 // their stock. pr (task 26) = price() of these lines and the claimed promo row, or nothing (no discounts).
 // points (task 34) = so'm of points spent and the profile they come from; split over the lines after the discounts.
 // Per-store display number: the UPDATE locks the store row, so parallel orders get 1, 2, 3… with no gaps or repeats.
-export async function insertOrder(trx, store, c, lines, { method = 'cashier', notifyToken, recommendationId = null, holdMs = HOLD_MS, client = null, pr = null, promo = null, points = 0, profileId = null, instalment = null, group = {} }) {
+// gift (task 62) = { card, amount }: what the card pays of the goods after points, split over the lines (order_items.gift).
+export async function insertOrder(trx, store, c, lines, { method = 'cashier', notifyToken, recommendationId = null, holdMs = HOLD_MS, client = null, pr = null, promo = null, points = 0, profileId = null, instalment = null, group = {}, gift = null }) {
   await shopOpen(trx, store.id); // task 45: a read-only shop takes no order (every order of every route is made here)
   const subtotal = lines.reduce((s, l) => s + l.unit_price * l.quantity, 0);
   const d = pr ? { bundle_discount: pr.bundle_discount, promo_discount: pr.promo_discount, promo_code_id: promo?.id ?? null, promo_code: promo?.code ?? null } : {};
   const off = lines.map((l, i) => pr?.discounts[i] ?? 0);
   const pts = spread(lines.map((l, i) => l.unit_price * l.quantity - off[i]), points);
-  const t = totals(store, subtotal, c.fulfillment, (d.bundle_discount ?? 0) + (d.promo_discount ?? 0), points);
+  const g = gift?.amount ?? 0;
+  const gs = spread(lines.map((l, i) => l.unit_price * l.quantity - off[i] - pts[i]), g);
+  const t = totals(store, subtotal, c.fulfillment, (d.bundle_discount ?? 0) + (d.promo_discount ?? 0), points, g);
   // Task 35: the chosen term as it is now; the monthly amount is a shown figure, total stays the price paid.
   const inst = instalment ? { instalment_months: instalment.months, instalment_percent: instalment.percent, instalment_monthly: monthly(t.total, instalment.months, instalment.percent) } : {};
   await trx('stores').where({ id: store.id }).increment('order_seq', 1);
   const { order_seq: number } = await trx('stores').where({ id: store.id }).first('order_seq');
-  const [{ id }] = await trx('orders').insert({ store_id: store.id, number, ...c, ...t, ...d, ...inst, points_discount: points, profile_id: profileId, payment_method: method, notify_token: notifyToken, recommendation_id: recommendationId, client, ...group, expires_at: iso(Date.now() + holdMs) }).returning('id');
+  const [{ id }] = await trx('orders').insert({ store_id: store.id, number, ...c, ...t, ...d, ...inst, ...(gift && { gift_card_id: gift.card.id, gift_last4: gift.card.last4 }), points_discount: points, profile_id: profileId, payment_method: method, notify_token: notifyToken, recommendation_id: recommendationId, client, ...group, expires_at: iso(Date.now() + holdMs) }).returning('id');
   // discount = everything taken off the line (points too), so a return refunds the money paid; points = the points part.
-  await trx('order_items').insert(lines.map((l, i) => ({ order_id: id, product_id: l.product_id, size: l.size, quantity: l.quantity, unit_price: l.unit_price, discount: off[i] + pts[i], points: pts[i] })));
+  await trx('order_items').insert(lines.map((l, i) => ({ order_id: id, product_id: l.product_id, size: l.size, quantity: l.quantity, unit_price: l.unit_price, discount: off[i] + pts[i], points: pts[i], gift: gs[i] })));
   return id;
 }
 
@@ -386,7 +402,7 @@ export async function addLines(trx, cart, items, b) {
   return trx('carts').where({ id: cart.id }).first(); // fresh: the view prices with the bundles just saved
 }
 
-// Checkout options from the body, checked before any transaction: { method, want (so'm of points), months (term or null) }.
+// Checkout options from the body, checked before any transaction: { method, want (so'm of points), months (term or null), gift }.
 export function checkoutInput(b, methods) {
   const method = b.payment ?? 'cashier';
   if (typeof method !== 'string' || !Object.hasOwn(methods, method)) throw fail(400, 'err.invalid', { field: 'field.payment' });
@@ -395,12 +411,15 @@ export function checkoutInput(b, methods) {
   // Task 35: instalment = the term in months; only at the cashier (the store's Nasiya terminal), never online.
   const months = b.instalment ?? null;
   if (months !== null && (!Number.isInteger(months) || method !== 'cashier')) throw fail(400, 'err.invalid', { field: 'field.instalment' });
-  return { method, want, months };
+  // Task 62: so'm of the cart's gift card to use (the totals' gift_paid the customer saw).
+  const gift = b.gift ?? 0;
+  if (!Number.isInteger(gift) || gift < 0 || gift > 1e9) throw fail(400, 'err.invalid', { field: 'field.gift' });
+  return { method, want, months, gift };
 }
 
 // A locked cart → one order, inside the caller's transaction (task 38: the mall checkout calls it once per shop, with
 // `group` = { group_id, group_number }). The cart's holds move to the order; it gets a fresh 15 minutes to pay.
-export async function placeOrder(trx, cart, b, { method, want, months }, notifyToken, group = {}) {
+export async function placeOrder(trx, cart, b, { method, want, months, gift = 0 }, notifyToken, group = {}) {
   const store = await storeOf(trx, cart.store_id);
   const c = customer(b, store);
   const lines = await trx('cart_items as c').join('products as p', 'p.id', 'c.product_id').where('c.cart_id', cart.id)
@@ -412,22 +431,25 @@ export async function placeOrder(trx, cart, b, { method, want, months }, notifyT
   if (pr.promo) await claimPromo(trx, pr.promo, c.phone);
   const cfg = await pointsConfig(trx, store.id);
   if (want) await checkSpend(trx, cfg, cart.profile_id, pr.goods, want);
-  const owed = totals(store, pr.subtotal, c.fulfillment, pr.subtotal - pr.goods, want).total;
+  // Task 62: the card is locked here, so two checkouts with one card queue and never take more than is on it.
+  const card = gift ? await takeGift(trx, cart.gift_card_id, store.organization_id, gift, pr.goods - want) : null;
+  const owed = totals(store, pr.subtotal, c.fulfillment, pr.subtotal - pr.goods, want, gift).total;
   // Payme/Click can't take 0 so'm: a fully discounted order is settled at the cashier.
   if (method !== 'cashier' && owed < 1) throw fail(400, 'err.invalid', { field: 'field.payment' });
   // A term the store doesn't offer (or instalments off, or nothing left to pay) is refused, never silently dropped.
   const instalment = months === null ? null : termsOf(store)?.find((x) => x.months === months);
   if (months !== null && (!instalment || owed < 1)) throw fail(409, 'err.instalment_term');
   const profileId = cfg && cart.profile_id ? cart.profile_id : null; // earns on hand-over even when no points were spent
-  const id = await insertOrder(trx, store, c, priced, { method, notifyToken, recommendationId: cart.recommendation_id, pr, promo: pr.promo, points: want, profileId, instalment, group });
+  const id = await insertOrder(trx, store, c, priced, { method, notifyToken, recommendationId: cart.recommendation_id, pr, promo: pr.promo, points: want, profileId, instalment, group, gift: card && { card, amount: gift } });
   if (want) await spend(trx, cfg, cart.profile_id, id, want);
+  if (card) await spendGift(trx, card, gift, { orderId: id, storeId: store.id });
   await trx('carts').where({ id: cart.id }).del(); // reserved stays: the order owns the hold now
   return id;
 }
 
 // Public, keyed by an unguessable cart token. The token is the customer's only handle on the cart.
 // `link(notifyToken)` → how the customer subscribes to order messages ({ url, svg } for Telegram), or null when off.
-export function createCartRouter(db, { methods = CASHIER, link = () => null, maxOpenCarts = 0, promoLimit = (req, res, next) => next() } = {}) {
+export function createCartRouter(db, { methods = CASHIER, link = () => null, maxOpenCarts = 0, promoLimit = (req, res, next) => next(), giftLimit = promoLimit } = {}) {
   const r = express.Router();
   const view = (cart) => cartView(db, cart, Object.keys(methods));
   r.use(async (req, res, next) => {
@@ -538,6 +560,28 @@ export function createCartRouter(db, { methods = CASHIER, link = () => null, max
     });
     res.json(await view(cart));
   });
+  // Task 62: { code } puts the shop's gift card on the cart (a new one replaces it); same answers and limit as promo codes.
+  // Only a card of this store's organisation, not expired, with money on it.
+  r.post('/:token/gift', giftLimit, async (req, res) => {
+    const cart = await db.transaction(async (trx) => {
+      const cart = await liveCart(trx, req.params.token);
+      const store = await storeOf(trx, cart.store_id);
+      const card = await findGift(trx, req.body?.code);
+      const problem = giftProblem(card, store.organization_id);
+      if (problem) throw fail(409, problem);
+      await trx('carts').where({ id: cart.id }).update({ gift_card_id: card.id });
+      return { ...cart, gift_card_id: card.id };
+    });
+    res.json(await view(cart));
+  });
+  r.delete('/:token/gift', async (req, res) => {
+    const cart = await db.transaction(async (trx) => {
+      const cart = await liveCart(trx, req.params.token);
+      await trx('carts').where({ id: cart.id }).update({ gift_card_id: null });
+      return { ...cart, gift_card_id: null };
+    });
+    res.json(await view(cart));
+  });
   r.delete('/:token/promo', async (req, res) => {
     const cart = await db.transaction(async (trx) => {
       const cart = await liveCart(trx, req.params.token);
@@ -606,6 +650,7 @@ export function createOrderRouter(db, { methods = CASHIER, link = () => null } =
       }),
       fit_open: fitOpen(o),
       subtotal: v.subtotal, bundle_discount: v.bundle_discount, promo_discount: v.promo_discount, promo_code: v.promo_code, points_discount: v.points_discount,
+      gift_paid: v.gift_paid, gift_last4: v.gift_last4,
       instalment_months: v.instalment_months, instalment_monthly: v.instalment_monthly,
       delivery_fee: v.delivery_fee, total: v.total, created_at: v.created_at, paid_at: v.paid_at, expires_at: v.expires_at,
       pay_ms: o.payment_status === 'pending' ? msLeft(o.expires_at) : null, pay_url: pay?.url ?? null, telegram: link(o.notify_token)?.url ?? null,

@@ -2,7 +2,7 @@
 // (accept → brought), paid orders to collect with a pick list by shelf, sizes running low and kiosks gone quiet.
 // A new request rings and vibrates. Same login and token as admin; the staff role can reach only these routes.
 import { t, fmt, initLang, langSwitch, getLang, productName, colorName } from '/shared/i18n.js';
-import { icon, toast, confirmDialog } from '/shared/ui.js';
+import { icon, toast, confirmDialog, printGift, svgNode } from '/shared/ui.js';
 
 export const POLL_MS = 5000;
 const $ = (id) => document.getElementById(id);
@@ -154,6 +154,7 @@ $('tabs').addEventListener('click', (e) => {
   if (tab === 'low') loadSessions();
   else stopCam();
   if (tab === 'sales') loadSales();
+  if (tab === 'gift') loadGift();
   render();
 });
 
@@ -224,10 +225,104 @@ function payCard(o) {
     el('header', {}, el('h3', { textContent: `№ ${o.number}` }), el('span', { className: 'badge warn', textContent: t('staff.pay.left', { t: fmt.countdown(o.pay_ms) }) })),
     el('p', { className: 'muted', textContent: [o.customer_name, t(o.fulfillment === 'pickup' ? 'adm.orders.pickup' : 'adm.orders.delivery'), o.payment_method !== 'cashier' && t('staff.pay.online', { m: t(`adm.method.${o.payment_method}`) }), o.group_number && t('adm.order.mall_group', { n: o.group_number }), storeOf(o)].filter(Boolean).join(' · ') }),
     el('ul', { className: 'picks' }, ...o.items.map(pick)),
+    o.gift_paid > 0 && el('p', { className: 'muted', textContent: `${t('common.gift_paid', { last4: o.gift_last4 })}: −${fmt.som(o.gift_paid)}` }),
     el('p', { className: 'pay-sum' }, el('span', { textContent: t('adm.receipt.total') }), el('strong', { textContent: fmt.som(o.total) })),
     o.instalment_months && el('p', { className: 'muted', textContent: t('staff.pay.instalment', { n: o.instalment_months, sum: fmt.som(o.instalment_monthly) }) }),
-    el('div', { className: 'actions' }, ...(o.instalment_months ? [pay('instalment')] : [pay('cash'), pay('card', true)])));
+    el('div', { className: 'actions' }, ...(o.instalment_months ? [pay('instalment')] : [pay('cash'), pay('card', true)]),
+      // Task 62: a gift card pays first (one per order, cashier orders only); the rest is then paid as usual.
+      !o.instalment_months && o.payment_method === 'cashier' && !o.gift_last4 && giftPayBtn(o)));
 }
+function giftPayBtn(o) {
+  const b = el('button', { type: 'button', className: 'ghost' }, icon('gift'), el('span', { textContent: t('staff.gift.pay') }));
+  b.dataset.key = `g${o.id}`;
+  b.onclick = () => {
+    giftPaying = o;
+    $('giftPayForm').reset();
+    $('giftPayError').textContent = '';
+    $('giftPayTitle').textContent = t('staff.gift.pay_title', { n: o.number });
+    $('giftPayDlg').showModal();
+  };
+  return b;
+}
+let giftPaying = null;
+$('giftPayCancel').onclick = () => $('giftPayDlg').close();
+$('giftPayForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target, o = giftPaying;
+  $('giftPayError').textContent = '';
+  if (!f.code.value.trim()) return f.code.focus();
+  $('giftPayGo').disabled = true;
+  try {
+    const r = await call(`/orders/${o.id}/gift`, { method: 'POST', body: { code: f.code.value } });
+    $('giftPayDlg').close();
+    toast(t('staff.gift.paid', { n: o.number, sum: fmt.som(r.gift.amount), left: fmt.som(r.order.total) }));
+    poll();
+  } catch (err) {
+    $('giftPayError').textContent = err.message;
+  } finally {
+    $('giftPayGo').disabled = false;
+  }
+});
+
+// ---------- Task 62: selling a gift card. The amounts and validity are the organisation's; the code comes back once.
+let giftOpts = null, giftAmount = null, giftSold = null;
+async function loadGift() {
+  const f = $('giftForm'), stores = data?.stores ?? [];
+  $('giftStoreWrap').hidden = stores.length < 2;
+  if (stores.length > 1 && f.store.options.length !== stores.length) f.store.replaceChildren(...stores.map((x) => el('option', { value: x.id, textContent: x.name })));
+  $('giftError').textContent = '';
+  try {
+    giftOpts = await call(`/gift-cards/options${stores.length > 1 ? `?store_id=${f.store.value}` : ''}`);
+  } catch (err) {
+    giftOpts = null;
+    return giftNote(err.message);
+  }
+  giftNote(!giftOpts.on ? t('staff.gift.off') : !giftOpts.plan ? t('staff.gift.plan_off') : '');
+  if (!giftOpts.amounts.includes(giftAmount)) giftAmount = giftOpts.amounts[0];
+  $('giftAmounts').replaceChildren(...giftOpts.amounts.map((a) => {
+    const b = el('button', { type: 'button', className: 'chip', textContent: fmt.som(a), onclick: () => { giftAmount = a; loadGiftChips(); } });
+    b.dataset.amount = a;
+    return b;
+  }));
+  loadGiftChips();
+  $('giftValid').textContent = t('staff.gift.valid', { n: giftOpts.months });
+}
+const loadGiftChips = () => $('giftAmounts').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.amount) === giftAmount)));
+function giftNote(text) {
+  $('giftOff').hidden = !text;
+  $('giftOff').querySelector('span').textContent = text;
+  $('giftForm').hidden = Boolean(text) || Boolean(giftSold);
+  $('giftSold').hidden = !giftSold;
+}
+$('giftForm').store.onchange = loadGift;
+async function sellGift(paidWith) {
+  const f = $('giftForm'), stores = data?.stores ?? [];
+  $('giftError').textContent = '';
+  if (!(await confirmDialog({ title: t('staff.gift.confirm', { sum: fmt.som(giftAmount) }), text: t(`staff.gift_confirm.${paidWith}`), ok: t('staff.gift.sell'), cancel: t('common.back') }))) return;
+  $('giftCash').disabled = $('giftCard').disabled = true;
+  try {
+    giftSold = await call('/gift-cards', { method: 'POST', body: { amount: giftAmount, paid_with: paidWith, ...(stores.length > 1 && { store_id: Number(f.store.value) }) } });
+    $('giftQr').replaceChildren(svgNode(giftSold.svg)); // built by our server from the balance page URL
+    $('giftCode').textContent = giftSold.code;
+    $('giftSoldText').textContent = t('staff.gift.sold', { sum: fmt.som(giftSold.amount), method: t(`adm.method.${paidWith}`), date: fmt.date(giftSold.expires_at) });
+    giftNote('');
+    $('giftPrint').focus();
+  } catch (err) {
+    $('giftError').textContent = err.message;
+  } finally {
+    $('giftCash').disabled = $('giftCard').disabled = false;
+  }
+}
+$('giftCash').onclick = () => sellGift('cash');
+$('giftCard').onclick = () => sellGift('card');
+$('giftPrint').onclick = () => printGift(giftSold);
+// "Keyingisi": the code leaves the screen for good (it is stored nowhere in clear).
+$('giftNext').onclick = () => {
+  giftSold = null;
+  $('giftQr').replaceChildren();
+  $('giftCode').textContent = '';
+  loadGift();
+};
 
 // One action button: disabled while it runs, then a toast and a fresh poll (also after a 409, to show who won).
 function act(key, label, run, done, secondary = false) {

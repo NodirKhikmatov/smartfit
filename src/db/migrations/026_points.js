@@ -11,7 +11,7 @@ import { withFksOff, setTotalCheck, NEW_CHECK as PROMO_CHECK } from './016_promo
 
 export const config = { transaction: false };
 
-const POINTS_CHECK = 'subtotal >= 0 and delivery_fee >= 0 and bundle_discount >= 0 and promo_discount >= 0 and points_discount >= 0'
+export const POINTS_CHECK = 'subtotal >= 0 and delivery_fee >= 0 and bundle_discount >= 0 and promo_discount >= 0 and points_discount >= 0'
   + ' and bundle_discount + promo_discount + points_discount <= subtotal'
   + ' and total = subtotal - bundle_discount - promo_discount - points_discount + delivery_fee';
 

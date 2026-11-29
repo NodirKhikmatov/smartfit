@@ -8,6 +8,7 @@
 // Method: the cashier's (cash | card | instalment), else the online provider (click | payme); a cashier order paid before
 // this task has none ("unknown": counted in the totals, never in the drawer). A refund goes back the way the order was
 // paid, so only a cash order's refund leaves the drawer: expected cash = cash sales − cash refunds (no opening float).
+// Task 62: + gift cards sold for cash here. Orders' sales and refunds are money only (total is after the card's part).
 // Owners, managers and supers read and close their stores (canSee); staff and the mall role never reach these routes.
 import { fail, canSee, inStores, dayKey, dayStart, msOf, DAY_MS, text, int, paging } from './routes.js';
 import { COST_ROLES } from './profit.js';
@@ -16,6 +17,7 @@ import { audit } from './audit.js';
 
 export const METHODS = ['cash', 'card', 'click', 'payme', 'instalment', 'unknown'];
 export const PAID_WITH = ['cash', 'card', 'instalment']; // what the cashier can say
+const GIFT_WITH = ['cash', 'card']; // task 62: how a gift card was paid for
 const COUNTED_MAX = 2_000_000_000; // integer column
 const iso = (ms) => new Date(ms).toISOString(); // paid_at / cancelled_at are written as ISO strings (cart.js)
 export const methodOf = (o) => {
@@ -48,9 +50,21 @@ export async function dayNumbers(db, storeId, { start, end }) {
     .where('x.created_at', '>=', dbTime(upSec(start))).where('x.created_at', '<', dbTime(upSec(end))).select('x.refund', 'o.paid_with', 'o.payment_method')) {
     refunds[methodOf(x)] += x.refund;
   }
+  // Task 62: gift cards, apart from the orders. Cards sold here (cash ones are in the drawer) and what cards paid of
+  // orders paid here (no money moved then: it came in when the card was sold, maybe in another store of the organisation).
+  const gift = { sales: Object.fromEntries(GIFT_WITH.map((m) => [m, { cards: 0, sum: 0 }])), sales_total: 0, paid: { orders: 0, sum: 0 } };
+  for (const c of await db('gift_cards').where({ store_id: storeId }).where('created_at', '>=', iso(start)).where('created_at', '<', iso(end)).select('amount', 'paid_with')) {
+    const s = gift.sales[c.paid_with];
+    if (!s) continue;
+    s.cards++;
+    s.sum += c.amount;
+    gift.sales_total += c.amount;
+  }
+  const [gp] = await db('orders').where({ store_id: storeId }).where('paid_at', '>=', iso(start)).where('paid_at', '<', iso(end)).where('gift_paid', '>', 0).count({ n: '*' }).sum({ s: 'gift_paid' });
+  gift.paid = { orders: Number(gp.n), sum: Number(gp.s ?? 0) };
   const sum = (vals) => vals.reduce((a, b) => a + b, 0);
   const salesTotal = sum(Object.values(sales).map((s) => s.sum)), refundsTotal = sum(Object.values(refunds));
-  return { sales, refunds, points, discounts, sales_total: salesTotal, refunds_total: refundsTotal, net: salesTotal - refundsTotal, expected_cash: sales.cash.sum - refunds.cash };
+  return { sales, refunds, points, discounts, sales_total: salesTotal, refunds_total: refundsTotal, net: salesTotal - refundsTotal, gift, expected_cash: sales.cash.sum - refunds.cash + gift.sales.cash.sum };
 }
 
 // Where the day starts: midnight, or the previous day's closing if that came before midnight.

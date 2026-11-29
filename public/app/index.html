@@ -335,6 +335,18 @@
           </div>
           <p class="field-error" id="promoMsg" role="alert"></p>
         </div>
+        <!-- Task 62: the shop's own gift card pays part (or all) of the goods; the rest is paid as usual -->
+        <div class="promo" id="giftBox" hidden>
+          <div class="promo-row" id="giftAsk">
+            <label class="field grow" for="giftInput"><span data-i18n="kiosk.gift.label"></span><input id="giftInput" name="gift" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" data-keys="code" aria-describedby="giftMsg"></label>
+            <button type="button" id="giftApply" data-i18n="kiosk.promo.apply"></button>
+          </div>
+          <div class="promo-row" id="giftOn" hidden>
+            <p class="grow" id="giftOnText"></p>
+            <button type="button" class="ghost danger" id="giftRemove" data-i18n="kiosk.promo.remove"></button>
+          </div>
+          <p class="field-error" id="giftMsg" role="alert"></p>
+        </div>
         <div class="points" id="pointsBox" hidden></div>
         <div class="sum" id="cartSum"></div>
         <p class="meta mall-hide" id="payNote"></p>

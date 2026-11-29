@@ -120,6 +120,7 @@ test('route walk: the staff role can call only the staff routes', async () => {
   ids['/transfers/:id'] = tr;
   const fill = (path) => path.replace('/stock/sessions/:id', `/stock/sessions/${recv.id}`).replace(/^(\/[a-z-]+(?:\/invites)?)\/:id/, (m, head) => `${head}/${ids[`${head}/:id`]}`);
   const PUBLIC = ['POST /login', 'POST /invite/check', 'POST /invite/accept', ...PUBLIC_ACCOUNT]; // before the auth middleware, no token used
+  let staffGift = null;
   const ALLOWED = {
     'GET /stock/catalog': async () => assert.equal((await admin('GET', '/stock/catalog', undefined, staff1)).body.store_id, a1),
     'GET /stock/sessions': async () => assert.ok((await admin('GET', '/stock/sessions', undefined, staff1)).body.open.some((s) => s.id === recv.id)),
@@ -137,6 +138,19 @@ test('route walk: the staff role can call only the staff routes', async () => {
       const { order: u } = await order(a1, { paid: false });
       const r = await admin('POST', `/orders/${u.id}/pay`, { method: 'card' }, staff1);
       assert.deepEqual([r.status, r.body.payment_status, r.body.paid_with, 'phone' in r.body], [200, 'paid', 'card', false]);
+    },
+    // Task 62: staff sell gift cards and take them at the till (the code back once; no list, no correction).
+    'GET /gift-cards/options': async () => assert.equal((await admin('GET', '/gift-cards/options', undefined, staff1)).body.store_id, a1),
+    'POST /gift-cards': async () => {
+      await db('organizations').where({ id: (await db('stores').where({ id: a1 }).first()).organization_id }).update({ gift_on: true });
+      const r = await admin('POST', '/gift-cards', { amount: 100000, paid_with: 'cash' }, staff1);
+      assert.equal(r.status, 201);
+      staffGift = r.body.code;
+    },
+    'POST /orders/:id/gift': async () => {
+      const { order: u } = await order(a1, { paid: false });
+      const r = await admin('POST', `/orders/${u.id}/gift`, { code: staffGift }, staff1);
+      assert.deepEqual([r.status, r.body.gift.amount, 'phone' in r.body.order], [200, Math.min(100000, u.total), false]);
     },
     'POST /fitting/:id/accept': async () => assert.equal((await admin('POST', `/fitting/${f}/accept`, {}, staff1)).status, 204),
     'POST /fitting/:id/done': async () => assert.equal((await admin('POST', `/fitting/${f}/done`, {}, staff1)).status, 204),

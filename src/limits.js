@@ -24,6 +24,7 @@ export function limitConfig() {
     scan: env('RATE_SCAN_PER_MIN', 120), // task 32: garment label scans (logged; over the limit still redirected, not logged)
     demo: env('RATE_DEMO_PER_MIN', 3), // landing page "Demo so'rash" form
     promo: env('RATE_PROMO_PER_MIN', 20), // task 26: promo code tries (right or wrong), on top of the cart bucket
+    gift: env('RATE_GIFT_PER_MIN', 10), // task 62: gift card codes (cart, balance page), right or wrong
     profile: env('RATE_PROFILE_PER_MIN', 20), // task 27: new profile links / kiosk login QRs, the profile page
     profilePoll: env('RATE_PROFILE_POLL_PER_MIN', 300), // the screens waiting for the bot poll every 3 s
     mallEvent: env('RATE_MALL_EVENT_PER_MIN', 120), // task 53: mall screen counts (visits, searches, shop and pin opens); a mall's kiosks share one IP

@@ -54,7 +54,8 @@ export function profitRoutes(r, db) {
     const sold = (q) => scope(req, q, 'o.store_id').where('o.payment_status', 'paid').whereNot('o.status', 'cancelled')
       .where('o.paid_at', '>=', from).where('o.paid_at', '<', to);
     const back = db('order_returns').where('kind', 'return').groupBy('order_item_id').select('order_item_id')
-      .sum({ back_units: 'quantity' }).sum({ refund: 'refund' }).sum({ restocked: db.raw('case when restock then quantity else 0 end') });
+      .sum({ back_units: 'quantity' }).sum({ refund: db.raw('refund + gift_back') }).sum({ restocked: db.raw('case when restock then quantity else 0 end') });
+    // Task 62: refund = money back + a gift card's part put back on the card.
     // shortcut: totals in JS over the sold lines; fine for a shop's 90 days, move to SQL GROUP BY past ~100k lines.
     const rows = await sold(db('order_items as i').join('orders as o', 'o.id', 'i.order_id').join('products as p', 'p.id', 'i.product_id')
       .leftJoin('categories as c', 'c.id', 'p.category_id').leftJoin(back.as('b'), 'b.order_item_id', 'i.id'))

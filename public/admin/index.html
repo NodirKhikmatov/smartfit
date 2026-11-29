@@ -873,6 +873,41 @@
           <p class="meta" id="pointsMore"></p>
         </section>
 
+        <!-- Task 62: the organisation's gift cards: the setting, a sale, the list (sold, used, left, expired) with CSV -->
+        <section data-tab="gift" hidden>
+          <form class="card settings-card" id="giftForm" aria-labelledby="giftTitle">
+            <div class="panel-head"><div><h2 id="giftTitle" data-i18n="adm.gift.title"></h2><p class="panel-sub" data-i18n="adm.gift.sub"></p></div>
+              <button type="button" class="primary" id="giftSell" disabled><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#gift"></use></svg><span data-i18n="adm.gift.sell"></span></button></div>
+            <div id="giftLoadError"></div>
+            <p class="notice warn" id="giftPlanOff" hidden data-i18n="adm.plan.gifts_off"></p>
+            <fieldset id="giftFields">
+              <legend class="visually-hidden" data-i18n="adm.gift.title"></legend>
+              <label class="check"><input type="checkbox" name="on"> <span data-i18n="adm.gift.on"></span></label>
+              <div class="form-grid">
+                <label class="field"><span data-i18n="field.gift_amounts"></span> <input name="amounts" required maxlength="120" inputmode="numeric" autocomplete="off" aria-describedby="giftAmountsHint"><span class="hint" id="giftAmountsHint" data-i18n="adm.gift.amounts_hint"></span></label>
+                <label class="field"><span data-i18n="field.gift_months"></span> <input name="months" type="number" min="1" max="36" step="1" required inputmode="numeric"><span class="hint" data-i18n="adm.gift.months_hint"></span></label>
+              </div>
+            </fieldset>
+            <p class="error" id="giftError" role="alert"></p>
+            <div class="actions"><button class="primary" id="giftSave" data-i18n="adm.set.save"></button></div>
+          </form>
+          <div class="kpis" id="giftKpis"></div>
+          <h2 class="section-title" data-i18n="adm.gift.list"></h2>
+          <form class="toolbar" id="giftFilter" role="search">
+            <label><span data-i18n="adm.gift.status"></span> <select name="status"><option value="" data-i18n="common.all"></option><option value="active" data-i18n="adm.gift_status.active"></option><option value="used" data-i18n="adm.gift_status.used"></option><option value="expired" data-i18n="adm.gift_status.expired"></option></select></label>
+            <label class="grow"><span data-i18n="adm.gift.search"></span> <input name="q" type="search" maxlength="9" autocomplete="off" data-i18n-placeholder="adm.gift.search_ph"></label>
+            <button type="button" class="icon-btn" id="giftExport" data-i18n-title="adm.export" data-i18n-aria-label="adm.export"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#download"></use></svg></button>
+          </form>
+          <div class="table-wrap">
+            <table class="table">
+              <caption class="visually-hidden" data-i18n="adm.gift.list"></caption>
+              <thead><tr><th data-i18n="adm.gift.card"></th><th class="num" data-i18n="adm.gift.amount"></th><th class="num hide-sm" data-i18n="adm.gift.used"></th><th class="num" data-i18n="adm.gift.left"></th><th class="hide-sm" data-i18n="adm.gift.valid_to"></th><th data-i18n="adm.gift.status"></th></tr></thead>
+              <tbody id="giftRows"></tbody>
+            </table>
+          </div>
+          <nav class="pager" id="giftPager" data-i18n-aria-label="adm.pager"></nav>
+        </section>
+
         <section data-tab="audit" hidden>
           <form class="toolbar" id="auditFilters" role="search">
             <label><span data-i18n="adm.audit.what"></span> <select name="entity"><option value="" data-i18n="common.all"></option></select></label>
@@ -1210,6 +1245,72 @@
       <button type="button" id="keyCancel" data-i18n="common.cancel"></button>
       <button class="primary" id="keyCreate" data-i18n="adm.sync.create"></button>
       <button type="button" class="primary" id="keyCopy" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#check"></use></svg><span data-i18n="adm.qr.copy"></span></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Task 62: sell a gift card (amount, cash or card) → the code once, with its card to print -->
+<dialog id="giftSellDlg" class="narrow" aria-labelledby="giftSellTitle">
+  <form id="giftSellForm" method="dialog" novalidate>
+    <h2 id="giftSellTitle" data-i18n="adm.gift.sell"></h2>
+    <div id="giftSellAsk">
+      <p class="muted" id="giftSellStore"></p>
+      <label class="field"><span data-i18n="field.gift_amount"></span> <select name="amount"></select></label>
+      <label class="field"><span data-i18n="field.paid_with"></span> <select name="paid_with"><option value="cash" data-i18n="adm.method.cash"></option><option value="card" data-i18n="adm.method.card"></option></select></label>
+    </div>
+    <div id="giftSellDone" hidden>
+      <p class="notice warn"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#alert"></use></svg><span data-i18n="staff.gift.once"></span></p>
+      <div class="gift-qr" id="giftSellQr"></div>
+      <p class="gift-code" id="giftSellCode"></p>
+      <p class="muted" id="giftSellText"></p>
+    </div>
+    <p class="error" id="giftSellError" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="giftSellCancel" data-i18n="common.cancel"></button>
+      <button type="button" id="giftSellPrint" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#print"></use></svg><span data-i18n="staff.gift.print"></span></button>
+      <button class="primary" id="giftSellGo" data-i18n="staff.gift.sell"></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Task 62: one card: its movements, and the owner's correction with a reason -->
+<dialog id="giftCardDlg" aria-labelledby="giftCardTitle">
+  <form id="giftAdjForm" method="dialog" novalidate>
+    <h2 id="giftCardTitle"></h2>
+    <dl class="facts" id="giftCardFacts"></dl>
+    <div class="table-wrap">
+      <table class="table">
+        <caption class="visually-hidden" data-i18n="adm.gift.moves"></caption>
+        <thead><tr><th data-i18n="adm.orders.time"></th><th data-i18n="adm.gift.what"></th><th class="num" data-i18n="adm.gift.sum"></th></tr></thead>
+        <tbody id="giftMoves"></tbody>
+      </table>
+    </div>
+    <fieldset id="giftAdjFields">
+      <legend data-i18n="adm.gift.adjust"></legend>
+      <div class="form-grid">
+        <label class="field"><span data-i18n="adm.points.direction"></span> <select name="sign"><option value="1" data-i18n="adm.points.add"></option><option value="-1" data-i18n="adm.points.remove"></option></select></label>
+        <label class="field"><span data-i18n="field.gift_adjust"></span> <input name="amount" type="number" min="1" max="50000000" step="1" inputmode="numeric"></label>
+      </div>
+      <label class="field"><span data-i18n="field.points_reason"></span> <textarea name="reason" minlength="3" maxlength="200" rows="2"></textarea></label>
+    </fieldset>
+    <p class="error" id="giftCardError" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="giftCardClose" data-i18n="common.close"></button>
+      <button class="primary" id="giftAdjSave" data-i18n="adm.gift.adjust_save"></button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Task 62: at the till, the customer's gift card pays first -->
+<dialog id="giftPayDlg" class="narrow" aria-labelledby="giftPayTitle">
+  <form id="giftPayForm" method="dialog" novalidate>
+    <h2 id="giftPayTitle"></h2>
+    <label class="field"><span data-i18n="kiosk.gift.label"></span> <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" aria-describedby="giftPayHint"></label>
+    <p class="hint" id="giftPayHint" data-i18n="staff.gift.pay_hint"></p>
+    <p class="error" id="giftPayError" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="giftPayCancel" data-i18n="common.cancel"></button>
+      <button class="primary" id="giftPayGo" data-i18n="kiosk.promo.apply"></button>
     </div>
   </form>
 </dialog>

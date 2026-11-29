@@ -34,6 +34,8 @@ import { transferRoutes, listTransfers, withElsewhere } from './transfers.js';
 import { sellerRoutes } from './sellers.js';
 import { cashRoutes, PAID_WITH } from './cash.js';
 import { profitRoutes } from './profit.js';
+import { giftRoutes } from './gifts.js';
+import { payWithGift, giftShare, returnGift } from '../cart/gift.js';
 
 export const CATEGORIES = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
 export const GENDERS = ['male', 'female', 'unisex'];
@@ -207,7 +209,8 @@ const ACCOUNT_ROUTES = [/^GET \/me$/, /^POST \/me\/password$/, /^GET \/me\/(secu
 // What an account may call while its organisation requires two-step login and it has none yet.
 const SETUP_ROUTES = [/^GET \/me$/, /^GET \/me\/(security|two-step\/new)$/, /^POST \/me\/(password|two-step|logout-all)$/];
 // What the staff role may call (task 28): its own account, the floor queue, fitting accept/done and order steps.
-export const STAFF_ROUTES = [...ACCOUNT_ROUTES, /^GET \/me\/sales$/, /^GET \/staff$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/orders\/\d+\/(status|pay)$/, // task 51: staff take payments
+export const STAFF_ROUTES = [...ACCOUNT_ROUTES, /^GET \/me\/sales$/, /^GET \/staff$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/orders\/\d+\/(status|pay|gift)$/, // task 51: staff take payments; task 62: also by gift card
+  /^GET \/gift-cards\/options$/, /^POST \/gift-cards$/, // task 62: selling a gift card
   // Task 47: receiving and counting. Confirming a count's corrections is not here: a manager or owner does that.
   /^GET \/stock\/(catalog|sessions)$/, /^GET \/stock\/sessions\/\d+$/, /^POST \/stock\/(sessions|scans)$/, /^POST \/stock\/sessions\/\d+\/close$/,
   // Task 52: receiving a transfer from another store. Drafting, sending and cancelling are a manager's or owner's.
@@ -221,9 +224,9 @@ export const MALL_ROUTES = [...ACCOUNT_ROUTES, /^(GET|PATCH) \/mall$/, /^(POST|D
   /^GET \/mall\/stats(\/export)?$/]; // task 53: analytics
 // Task 45: what a read-only organisation may still write: its own account (task 54: and a team member's reset link, the two-step rule), and finishing orders already placed
 // (paid, handed over, cancelled, returned; a fitting request answered), so a customer who paid gets the goods.
-export const READONLY_ROUTES = [...ACCOUNT_ROUTES, /^POST \/team\/\d+\/reset$/, /^PATCH \/org\/two-step$/, /^POST \/orders\/\d+\/(status|pay|returns)$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/cash\/close$/];
+export const READONLY_ROUTES = [...ACCOUNT_ROUTES, /^POST \/team\/\d+\/reset$/, /^PATCH \/org\/two-step$/, /^POST \/orders\/\d+\/(status|pay|gift|returns)$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/cash\/close$/];
 // Admin routes that belong to a plan feature (offers have their own one check, canPostOffers).
-const FEATURE_ROUTES = [[/^(POST \/points\/adjust|PATCH \/points)$/, 'points']];
+const FEATURE_ROUTES = [[/^(POST \/points\/adjust|PATCH \/points)$/, 'points'], [/^POST \/gift-cards$/, 'gifts']]; // task 62: selling needs the plan; cards sold are always accepted
 const STATS_TZ = 'Asia/Tashkent'; // every store is in Uzbekistan (UTC+5, no DST)
 export const DAY_MS = 86400000;
 export const dayKey = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: STATS_TZ });
@@ -638,7 +641,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     return dateRange(q, 'o.created_at', f);
   }
   const ORDER_COLS = ['o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.phone', 'o.fulfillment', 'o.address', 'o.status',
-    'o.payment_status', 'o.payment_method', 'o.paid_with', 'o.subtotal', 'o.bundle_discount', 'o.promo_discount', 'o.promo_code', 'o.points_discount', 'o.delivery_fee', 'o.total', 'o.created_at', 'o.expires_at', 'o.telegram_chat_id',
+    'o.payment_status', 'o.payment_method', 'o.paid_with', 'o.subtotal', 'o.bundle_discount', 'o.promo_discount', 'o.promo_code', 'o.points_discount', 'o.gift_paid', 'o.gift_last4', 'o.delivery_fee', 'o.total', 'o.created_at', 'o.expires_at', 'o.telegram_chat_id',
     'o.instalment_months', 'o.instalment_monthly', 'o.group_number']; // task 35; task 38: the mall order it is part of
 
   // → { items, total, limit, offset }, newest first (dir=asc: oldest first, so the cashier sees the soonest to expire on top).
@@ -669,9 +672,9 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const tashkent = (v) => new Date(msOf(v)).toLocaleString('sv-SE', { timeZone: STATS_TZ }).slice(0, 16);
     const csv = toCsv([
       ['№', tr('adm.orders.time'), tr('common.store'), tr('adm.orders.customer'), tr('adm.csv.phone'), tr('adm.orders.fulfillment'), tr('field.address'),
-        tr('adm.csv.subtotal'), tr('adm.csv.discount'), tr('field.promo_code'), tr('adm.csv.fee'), tr('adm.csv.total'), tr('field.payment'), tr('adm.csv.instalment_months'), tr('adm.csv.instalment_monthly'), tr('adm.orders.payment'), tr('adm.orders.status'), tr('adm.csv.mall_order')],
+        tr('adm.csv.subtotal'), tr('adm.csv.discount'), tr('field.promo_code'), tr('adm.csv.fee'), tr('adm.csv.gift'), tr('adm.csv.total'), tr('field.payment'), tr('adm.csv.instalment_months'), tr('adm.csv.instalment_monthly'), tr('adm.orders.payment'), tr('adm.orders.status'), tr('adm.csv.mall_order')],
       ...rows.map((o) => [o.number, tashkent(o.created_at), o.store_name, o.customer_name, phoneText(o.phone), tr(o.fulfillment === 'pickup' ? 'adm.orders.pickup' : 'adm.orders.delivery'), o.address,
-        o.subtotal, o.bundle_discount + o.promo_discount + o.points_discount, o.promo_code, o.delivery_fee, o.total, [o.payment_method === 'cashier' ? tr('adm.order.cashier') : { click: 'Click', payme: 'Payme' }[o.payment_method] ?? o.payment_method, o.paid_with && tr(`adm.method.${o.paid_with}`)].filter(Boolean).join(' · '),
+        o.subtotal, o.bundle_discount + o.promo_discount + o.points_discount, o.promo_code, o.delivery_fee, o.gift_paid, o.total, [o.payment_method === 'cashier' ? tr('adm.order.cashier') : { click: 'Click', payme: 'Payme' }[o.payment_method] ?? o.payment_method, o.paid_with && tr(`adm.method.${o.paid_with}`)].filter(Boolean).join(' · '),
         o.instalment_months, o.instalment_monthly, tr(`adm.pay.${o.payment_status}`),
         tr(o.status === 'delivered' && o.fulfillment === 'pickup' ? 'adm.status.handed' : `adm.status.${o.status}`), o.group_number]),
     ]);
@@ -733,6 +736,18 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const now = await db('orders').where({ id: o.id }).first();
     res.json(req.admin.role === 'staff' ? { id: now.id, number: now.number, status: now.status, payment_status: now.payment_status, paid_with: now.paid_with } : await adminView(now));
   });
+  // Task 62: { code } — the customer pays part (or all) of a pending cashier order with the shop's gift card; the rest
+  // is then paid as usual (/pay). One card per order; an online or instalment order takes none here.
+  r.post('/orders/:id/gift', async (req, res) => {
+    const o = await findOrder(req);
+    const g = await db.transaction(async (trx) => {
+      const g = await payWithGift(trx, o, req.body?.code, req.admin.id);
+      await audit(trx, req.admin, { action: 'order.gift', storeId: o.store_id, entityId: o.id, label: o.number, before: { total: o.total }, after: { total: o.total - g.amount, gift_paid: g.amount, gift_last4: g.last4 } });
+      return g;
+    });
+    const now = await db('orders').where({ id: o.id }).first();
+    res.json({ gift: g, order: req.admin.role === 'staff' ? { id: now.id, number: now.number, total: now.total, gift_paid: now.gift_paid, gift_last4: now.gift_last4 } : await adminView(now) });
+  });
   // Task 23: a return or a size exchange on one line of a delivered order.
   // { key, item_id, kind: return|exchange, reason, quantity, restock, refund? (return; default the full line share), new_size? (exchange) }.
   // `key` is the dialog's one-time id: a double submit finds the first row and changes nothing. Units are claimed with a
@@ -752,7 +767,9 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const p = await db('products').where({ id: line.product_id }).first('name', 'name_ru', 'category', 'sizes');
     const qty = int(b.quantity, 1, line.quantity, 'field.quantity');
     // What these units cost the customer: the line's price less its share of the order's discounts (task 26).
-    const paid = Math.floor(((line.unit_price * line.quantity - line.discount) * qty) / line.quantity);
+    // Task 62: the gift card's share of them goes back on the card; only the rest is refunded in money.
+    const giftBack = b.kind === 'return' && line.gift > 0 ? giftShare(line, line.returned, qty) : 0;
+    const paid = Math.floor(((line.unit_price * line.quantity - line.discount) * qty) / line.quantity) - giftBack;
     const refund = b.kind === 'exchange' ? int(b.refund ?? 0, 0, 0, 'field.refund') : int(b.refund ?? paid, 0, paid, 'field.refund');
     const newSize = b.kind === 'exchange' ? b.new_size : null;
     if (b.kind === 'exchange' && (!sizesOf(p).includes(newSize) || newSize === line.size)) throw fail(400, 'err.invalid', { field: 'field.size' });
@@ -760,8 +777,11 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
       await db.transaction(async (trx) => {
         // The key row first: a parallel double submit waits on its unique index, then fails and is answered below.
         const [{ id: retId }] = await trx('order_returns').insert({ order_id: o.id, order_item_id: line.id, store_id: o.store_id, kind: b.kind, reason: b.reason, quantity: qty,
-          refund, restock: b.restock, new_size: newSize, request_key: b.key, admin_id: req.admin.id }).returning('id');
-        if (!(await trx('order_items').where({ id: line.id }).whereRaw('returned + ? <= quantity', [qty]).increment('returned', qty))) {
+          refund, restock: b.restock, new_size: newSize, request_key: b.key, admin_id: req.admin.id, gift_back: giftBack }).returning('id');
+        // With a card share the claim also needs `returned` unchanged since it was read, so the share above is exact.
+        const claim = trx('order_items').where({ id: line.id }).whereRaw('returned + ? <= quantity', [qty]);
+        if (giftBack) claim.where('returned', line.returned);
+        if (!(await claim.increment('returned', qty))) {
           const { returned } = await trx('order_items').where({ id: line.id }).first('returned');
           throw fail(409, 'err.return_too_many', { n: line.quantity - returned });
         }
@@ -775,8 +795,9 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
         }
         if (newSize) await moved(trx, { productId: line.product_id, size: newSize, delta: -qty, reason: 'exchange', who: req.admin, ref: { order_id: o.id } });
         await returnPoints(trx, { id: retId, order_id: o.id, order_item_id: line.id, kind: b.kind, quantity: qty }); // task 34
+        await returnGift(trx, { retId, orderId: o.id, storeId: o.store_id, back: giftBack }); // task 62
         await audit(trx, req.admin, { action: 'order.return', storeId: o.store_id, entityId: o.id, label: o.number,
-          after: { product: p.name, size: line.size, kind: b.kind, reason: b.reason, quantity: qty, refund, restock: b.restock, new_size: newSize } });
+          after: { product: p.name, size: line.size, kind: b.kind, reason: b.reason, quantity: qty, refund, restock: b.restock, new_size: newSize, ...(giftBack && { gift_back: giftBack }) } });
       });
     } catch (err) {
       if (!err.publicKey && (await done())) return res.json(await adminView(o)); // lost the race to the same submit
@@ -836,7 +857,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     // Task 51: orders waiting to be paid at the till, soonest to lapse first (no phone or address).
     const pending = await inStores(req.admin, db('orders as o').join('stores as s', 's.id', 'o.store_id').where({ 'o.payment_status': 'pending', 'o.status': 'new' })
       .where('o.expires_at', '>', iso(now)).orderBy('o.expires_at').limit(50)
-      .select('o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.fulfillment', 'o.total', 'o.payment_method', 'o.expires_at', 'o.instalment_months', 'o.instalment_monthly', 'o.group_number'), 'o.store_id');
+      .select('o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.fulfillment', 'o.total', 'o.payment_method', 'o.expires_at', 'o.instalment_months', 'o.instalment_monthly', 'o.group_number', 'o.gift_paid', 'o.gift_last4'), 'o.store_id');
     const items = await db('order_items as i').join('products as p', 'p.id', 'i.product_id').whereIn('i.order_id', [...orders, ...pending].map((o) => o.id))
       .select('i.order_id', 'p.name', 'p.name_ru', 'p.category', 'p.color', 'p.shelf_location', 'i.size', 'i.quantity')
       .orderByRaw('p.shelf_location is null, p.shelf_location, p.category, p.name');
@@ -870,6 +891,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
   mallStatsRoutes(r, db, { now }); // task 53
   offerRoutes(r, db, { uploadDir }); // task 43
   pointsRoutes(r, db, { resolveStore }); // task 34
+  giftRoutes(r, db, { resolveStore }); // task 62
   reviewRoutes(r, db); // task 46
   stockRoutes(r, db, { findProduct }); // task 47
   transferRoutes(r, db); // task 52

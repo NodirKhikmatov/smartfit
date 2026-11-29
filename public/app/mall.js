@@ -148,6 +148,7 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     ...(o.bundle ? [row(t('common.bundle_off'), `−${fmt.som(o.bundle)}`, 'off')] : []),
     ...(o.promo ? [row(t('common.promo_off', { code: o.code }), `−${fmt.som(o.promo)}`, 'off')] : []),
     ...(o.points ? [row(t('common.points_off'), `−${fmt.som(o.points)}`, 'off')] : []),
+    ...(o.gift ? [row(t('common.gift_paid', { last4: o.last4 ?? '' }), `−${fmt.som(o.gift)}`, 'off')] : []), // task 62: that shop's own card
   ];
   const shopHead = (s, link) => el('div', { className: 'mall-head' }, logo(s.logo_url, 'store'),
     el('div', {}, el('h2', { textContent: s.name }), where(s) ? el('p', { className: 'meta', textContent: where(s) }) : null), link);
@@ -176,9 +177,10 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     return el('section', { className: 'card mc-shop' },
       shopHead(s.store, el('a', { className: 'button ghost', href: `${shopUrl(s.store.id)}&open=cart` }, t('kiosk.mcart.edit'))),
       el('div', { className: 'sum' }, ...c.items.map((i) => row(lineText(i), fmt.som(i.line_total))),
-        ...discountRows({ bundle: c.discounts.bundle, promo: c.discounts.promo, code: code?.code, points: usePoints(s) ? c.points.max : 0 }),
+        ...discountRows({ bundle: c.discounts.bundle, promo: c.discounts.promo, code: code?.code, points: usePoints(s) ? c.points.max : 0, gift: sum.gift_paid, last4: c.gift?.last4 }),
         row(t('common.total'), fmt.som(sum.total), 'grand')),
       code?.error ? el('p', { className: 'field-error', role: 'alert', textContent: t(code.error, { sum: fmt.num(code.min_order) }) }) : null,
+      c.gift?.error ? el('p', { className: 'field-error', role: 'alert', textContent: t(c.gift.error) }) : null,
       ...extras);
   }
 
@@ -219,7 +221,7 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     try {
       done = await api(`/mall-cart/${cart.token}/checkout`, {
         name: f.fullname.value, phone: f.phone.value,
-        shops: cart.shops.map((s) => ({ store_id: s.store.id, ...(usePoints(s) && { points: s.cart.points.max }), ...(chosen[s.store.id].months && { instalment: Number(chosen[s.store.id].months) }) })),
+        shops: cart.shops.map((s) => ({ store_id: s.store.id, ...(usePoints(s) && { points: s.cart.points.max }), ...(totalsOf(s).gift_paid && { gift: totalsOf(s).gift_paid }), ...(chosen[s.store.id].months && { instalment: Number(chosen[s.store.id].months) }) })),
       });
       f.reset(); // a kiosk must not show the last customer's name and phone
       setMallCart(null);
@@ -243,7 +245,7 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
       el('div', { className: 'order-no', textContent: t('kiosk.mcart.number', { n: done.number }) }),
       ...done.orders.map((o) => el('section', { className: 'card mc-shop' }, shopHead(o.store, el('strong', { className: 'num', textContent: t('kiosk.track.title', { n: o.number }) })),
         el('div', { className: 'sum' }, ...o.items.map((i) => row(lineText(i), fmt.som(i.unit_price * i.quantity))),
-          ...discountRows({ bundle: o.bundle_discount, promo: o.promo_discount, code: o.promo_code, points: o.points_discount }),
+          ...discountRows({ bundle: o.bundle_discount, promo: o.promo_discount, code: o.promo_code, points: o.points_discount, gift: o.gift_paid, last4: o.gift_last4 }),
           row(t('common.total'), fmt.som(o.total), 'grand'),
           o.instalment_months ? el('p', { className: 'meta', textContent: t('kiosk.inst.item', { sum: fmt.som(o.instalment_monthly), n: o.instalment_months }) }) : null),
         el('p', { className: 'notice', textContent: t('kiosk.mcart.pay_by', { time: fmt.time(o.expires_at) }) }))),

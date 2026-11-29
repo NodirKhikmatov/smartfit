@@ -6,7 +6,6 @@ label.check { display: inline-flex; font-size: var(--text-md); color: var(--ink)
 .nowrap { white-space: nowrap; }
 .skip { position: absolute; left: var(--s-4); top: -4rem; z-index: 10; padding: var(--s-2) var(--s-4); background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-2); }
 .skip:focus { top: var(--s-4); }
-.print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
 
 /* ---------- Sign-in */
 #login, #invite { width: min(24rem, calc(100% - 2rem)); margin: 12vh auto; display: grid; gap: var(--s-4); padding: var(--s-6); }
@@ -456,3 +455,11 @@ dialog:not(.drawer) h3 { margin: var(--s-5) 0 var(--s-2); }
 .tr-add { align-items: end; margin-top: var(--s-3); }
 .tr-offer { display: inline-flex; align-items: center; gap: var(--s-1); margin-top: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--text-sm); }
 #trInfo .badge { margin-right: var(--s-1); }
+
+/* Task 62: a sold gift card's code, shown once under its QR (sell dialog). */
+.gift-qr { width: min(12rem, 60%); margin: var(--s-3) auto; }
+.gift-qr svg { display: block; width: 100%; height: auto; }
+.gift-code { margin: 0; text-align: center; font: var(--weight-strong) var(--text-lg)/var(--leading-snug) ui-monospace, monospace; letter-spacing: .06em; overflow-wrap: anywhere; user-select: all; }
+#giftSellText { text-align: center; }
+#giftAdjFields { border: 0; margin: var(--s-4) 0 0; padding: 0; }
+#giftAdjFields legend { padding: 0; font-weight: var(--weight-strong); }

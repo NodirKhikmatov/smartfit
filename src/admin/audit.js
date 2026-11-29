@@ -18,8 +18,9 @@ export const AUDIT_ACTIONS = [
   'transfer.create', 'transfer.update', 'transfer.send', 'transfer.cancel', 'transfer.scan', 'transfer.receive', // task 52
   'account.two_step_on', 'account.two_step_off', 'account.recovery_new', 'account.recovery_used', 'account.logout_all', 'account.reset', 'account.locked',
   'team.reset_link', 'org.two_step', // task 54
+  'org.gifts', 'gift.sell', 'gift.adjust', 'order.gift', // task 62
 ];
-export const AUDIT_ENTITIES = ['product', 'order', 'fitting', 'store', 'team', 'account', 'sync_key', 'stock', 'org', 'demo', 'promo', 'category', 'mall', 'points', 'offer', 'review', 'size_chart', 'cash', 'transfer'];
+export const AUDIT_ENTITIES = ['product', 'order', 'fitting', 'store', 'team', 'account', 'sync_key', 'stock', 'org', 'demo', 'promo', 'category', 'mall', 'points', 'offer', 'review', 'size_chart', 'cash', 'transfer', 'gift'];
 
 const json = (v) => (v == null ? null : JSON.stringify(v));
 

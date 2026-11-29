@@ -44,7 +44,7 @@ async function groupView(db, g) {
     orders: orders.map((o) => ({
       store: { ...shopOf({ ...o, id: o.store_id, name: o.store_name }), map: o.store_mall === g.mall_id && !o.mall_hidden && o.map_x != null && o.plan != null }, number: o.number, status: o.status, payment_status: o.payment_status, fulfillment: o.fulfillment,
       items: items.filter((i) => i.order_id === o.id).map(({ order_id, ...i }) => i),
-      subtotal: o.subtotal, bundle_discount: o.bundle_discount, promo_discount: o.promo_discount, promo_code: o.promo_code, points_discount: o.points_discount,
+      subtotal: o.subtotal, bundle_discount: o.bundle_discount, promo_discount: o.promo_discount, promo_code: o.promo_code, points_discount: o.points_discount, gift_paid: o.gift_paid ?? 0, gift_last4: o.gift_last4 ?? null,
       delivery_fee: o.delivery_fee, total: o.total, instalment_months: o.instalment_months, instalment_monthly: o.instalment_monthly,
       paid_at: stamp(o.paid_at), expires_at: stamp(o.expires_at), pay_ms: o.payment_status === 'pending' ? msLeft(o.expires_at) : null,
       track: `/order/${o.notify_token}`, // the shop order's own page (Telegram button, fit question)
@@ -116,7 +116,7 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     res.status(204).end();
   });
 
-  // { name, phone, shops: [{ store_id, points?, instalment? }] } → one order per shop and the group, all or nothing.
+  // { name, phone, shops: [{ store_id, points?, instalment?, gift? }] } → one order per shop and the group, all or nothing.
   // Pickup only (decided: the customer is in the mall; delivery from several shops is a follow-up). Each shop's order
   // is priced by that shop's rules (bundle, promo code, points of its organisation, its instalment terms). A problem in
   // one shop (a promo code that stopped working, points changed, a term no longer offered) rolls everything back and
@@ -127,7 +127,8 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     customer(who, null); // name and phone first, so their errors name no shop
     const asked = b.shops ?? [];
     if (!Array.isArray(asked) || asked.length > MAX_SHOPS || asked.some((s) => !Number.isInteger(s?.store_id))) throw fail(400, 'err.invalid', { field: 'field.items' });
-    const input = new Map(asked.map((s) => [s.store_id, checkoutInput({ points: s.points, instalment: s.instalment }, CASHIER)]));
+    // Task 62: gift = so'm of that shop's own gift card (put on its store cart): a card pays only its own shop's order.
+    const input = new Map(asked.map((s) => [s.store_id, checkoutInput({ points: s.points, instalment: s.instalment, gift: s.gift }, CASHIER)]));
     const mt = req.params.token;
     const groupId = await db.transaction(async (trx) => {
       if (!TOKEN.test(mt) || !(await extendGroup(trx, mt))) throw fail(404, 'err.cart_not_found'); // locks every shop's cart

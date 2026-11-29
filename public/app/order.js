@@ -75,6 +75,7 @@ function render() {
       ...(o.bundle_discount ? [el('div', { className: 'off' }, el('span', { textContent: t('common.bundle_off') }), el('span', { textContent: `−${fmt.som(o.bundle_discount)}` }))] : []),
       ...(o.promo_discount ? [el('div', { className: 'off' }, el('span', { textContent: t('common.promo_off', { code: o.promo_code }) }), el('span', { textContent: `−${fmt.som(o.promo_discount)}` }))] : []),
       ...(o.points_discount ? [el('div', { className: 'off' }, el('span', { textContent: t('common.points_off') }), el('span', { textContent: `−${fmt.som(o.points_discount)}` }))] : []),
+      ...(o.gift_paid ? [el('div', { className: 'off' }, el('span', { textContent: t('common.gift_paid', { last4: o.gift_last4 ?? '' }) }), el('span', { textContent: `−${fmt.som(o.gift_paid)}` }))] : []), // task 62
       ...(o.fulfillment === 'delivery' ? [el('div', {}, el('span', { textContent: t('kiosk.done.delivery') }), el('span', { textContent: o.delivery_fee ? fmt.som(o.delivery_fee) : t('common.free') }))] : []),
       el('div', { className: 'grand' }, el('span', { textContent: t('common.total') }), el('span', { textContent: fmt.som(o.total) })),
       // Task 35: the instalment term chosen at checkout (the total is the price; the contract is made at the cashier).

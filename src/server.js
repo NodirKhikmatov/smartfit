@@ -4,6 +4,7 @@ import { createDb } from './db/index.js';
 import { createApp } from './app.js';
 import { releaseExpired } from './cart/cart.js';
 import { expirePoints } from './cart/points.js';
+import { expireGifts } from './cart/gift.js';
 import { startNotifications } from './notify/telegram.js';
 
 installLogging();
@@ -21,7 +22,10 @@ createApp(db, { logRequests: true }).listen(port, () => console.log(`Smart Fit: 
 setInterval(() => releaseExpired(db).catch((err) => console.error('hold sweep failed:', err.message)), 60_000).unref();
 
 // Task 39: points past their organisation's expiry term become 'expire' ledger rows (safe beside checkouts and other processes).
-const sweepPoints = () => expirePoints(db).catch((err) => console.error('points expiry sweep failed:', err.message));
+const sweepPoints = () => Promise.all([
+  expirePoints(db).catch((err) => console.error('points expiry sweep failed:', err.message)),
+  expireGifts(db).catch((err) => console.error('gift card expiry sweep failed:', err.message)), // task 62
+]);
 sweepPoints();
 setInterval(sweepPoints, 60 * 60_000).unref();
 

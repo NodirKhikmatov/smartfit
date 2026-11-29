@@ -14,8 +14,8 @@ const srcFiles = (dir = 'src') => readdirSync(new URL(`../${dir}`, import.meta.u
   .flatMap((e) => (e.isDirectory() ? srcFiles(`${dir}/${e.name}`) : e.name.endsWith('.js') ? [`${dir}/${e.name}`] : []));
 
 // Every file with user-facing text. i18n.js counts only below the dictionary (its helpers use keys too).
-const PAGES = ['public/app/index.html', 'public/app/order.html', 'public/app/group.html', 'public/app/profile.html', 'public/admin/index.html', 'public/landing/index.html', 'public/staff/index.html'];
-const SCRIPTS = ['public/app/app.js', 'public/app/idle.js', 'public/app/pose.js', 'public/app/flow.js', 'public/app/keypad.js', 'public/app/kiosk.js', 'public/app/mall.js', 'public/app/offers.js', 'public/app/tryon.js', 'public/app/order.js', 'public/app/group.js', 'public/app/profile.js', 'public/admin/admin.js', 'public/admin/util.js', 'public/admin/charts.js', 'public/shared/ui.js', 'public/landing/landing.js', 'public/staff/staff.js', ...srcFiles()];
+const PAGES = ['public/app/index.html', 'public/app/order.html', 'public/app/group.html', 'public/app/profile.html', 'public/app/gift.html', 'public/admin/index.html', 'public/landing/index.html', 'public/staff/index.html'];
+const SCRIPTS = ['public/app/app.js', 'public/app/idle.js', 'public/app/pose.js', 'public/app/flow.js', 'public/app/keypad.js', 'public/app/kiosk.js', 'public/app/mall.js', 'public/app/offers.js', 'public/app/tryon.js', 'public/app/order.js', 'public/app/group.js', 'public/app/profile.js', 'public/app/gift.js', 'public/admin/admin.js', 'public/admin/util.js', 'public/admin/charts.js', 'public/shared/ui.js', 'public/landing/landing.js', 'public/staff/staff.js', ...srcFiles()];
 const i18nSrc = read('public/shared/i18n.js');
 const sources = Object.fromEntries([...PAGES, ...SCRIPTS].map((f) => [f, read(f)]));
 sources['public/shared/i18n.js#helpers'] = i18nSrc.slice(i18nSrc.indexOf('export const DICT'));
@@ -82,6 +82,7 @@ test('every key used in code exists, and every dictionary key is used', () => {
     'kiosk.points.kind': ['earn', 'spend', 'refund', 'clawback', 'return', 'expire', 'adjust'],
     'adm.sizes.kind': ['clothes', 'shoes', 'kids', 'kids_shoes'], 'common.chart': ['chest', 'waist', 'hips', 'foot', 'height'], // task 48
     'adm.method': ['cash', 'card', 'click', 'payme', 'instalment', 'unknown'], 'adm.paid_with': ['cash', 'card', 'instalment'], // task 51
+    'adm.gift_status': ['active', 'used', 'expired'], 'adm.gift_move': ['sale', 'spend', 'refund', 'return', 'expire', 'adjust'], 'staff.gift_confirm': ['cash', 'card'], // task 62
   };
   const all = Object.values(sources).join('\n');
   for (const [prefix, members] of Object.entries(FAMILIES)) {
