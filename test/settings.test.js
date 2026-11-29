@@ -239,7 +239,8 @@ test('disable: sessions end at once, sign-in is refused, invites they sent die; 
 test('every mutating admin route writes an audit row', async () => {
   const routes = createAdminRouter(db).stack.filter((l) => l.route)
     .flatMap((l) => Object.keys(l.route.methods).filter((m) => m !== '_all' && m !== 'get' && m !== 'head').map((m) => `${m.toUpperCase()} ${l.route.path}`));
-  const NOT_MUTATIONS = ['POST /login', 'POST /invite/check', 'POST /login/code', 'POST /reset/check']; // read-only POSTs (credentials / token in the body); sign-ins go to admin_logins
+  const NOT_MUTATIONS = ['POST /login', 'POST /invite/check', 'POST /login/code', 'POST /reset/check', // read-only POSTs (credentials / token in the body); sign-ins go to admin_logins
+    'POST /campaigns/preview', 'POST /campaigns/photo']; // task 65: a count; a picture file only (the campaign that sends it is audited)
 
   const product = async () => (await admin('POST', '/products', { name: 'Audit ko\'ylak', category: 'top', gender: 'unisex', color: 'oq', price: 100000, temp_min: 0, temp_max: 30, stock: { M: 3 } }, ownerToken)).body;
   async function pendingOrder() {
@@ -385,6 +386,18 @@ test('every mutating admin route writes an audit row', async () => {
     'POST /orders/:id/pay': ['order.pay', async () => admin('POST', `/orders/${(await pendingOrder()).id}/pay`, { method: 'cash' }, managerToken)],
     'POST /cash/close': ['cash.close', async () => admin('POST', '/cash/close', { day: '2020-01-01', counted: 0 }, managerToken)], // task 51
     'POST /orders/:id/status': ['order.status', async () => admin('POST', `/orders/${(await pendingOrder()).id}/status`, { status: 'cancelled' }, managerToken)],
+    // Task 65: a campaign (the app has no bot here, so this one call goes to a second app with a fake bot config, same DB).
+    'POST /campaigns': ['campaign.send', async () => {
+      const org = (await db('stores').where({ id: tashkent }).first()).organization_id;
+      await db('customer_profiles').insert({ organization_id: org, telegram_user_id: 990001, phone: '+998901110001', lang: 'uz', consent_at: new Date().toISOString(), news_at: new Date().toISOString() }).onConflict().ignore();
+      const tg = createApp(db, { uploadDir, telegram: { token: '1:fake', username: 'fakebot' }, weather: async () => ({ temperature: 5, raining: false, source: 'live' }) }).listen(0);
+      await new Promise((r) => tg.once('listening', r));
+      try {
+        const res = await fetch(`http://127.0.0.1:${tg.address().port}/api/admin/campaigns`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ownerToken}` },
+          body: JSON.stringify({ store_id: tashkent, text_uz: 'Yangi kolleksiya', segment: { kind: 'all' } }) });
+        return { status: res.status, body: await res.json() };
+      } finally { tg.close(); }
+    }],
     // Task 64: the mirror cut-out, its box, its removal.
     'POST /products/:id/mirror': ['product.mirror', async () => admin('POST', `/products/${(await product()).id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerToken, { raw: rgba, type: 'image/png' })],
     'PATCH /products/:id/mirror': ['product.mirror', async () => {

@@ -7,12 +7,13 @@ import { fail, dayKey } from './admin/routes.js'; // used at call time only (rou
 import { BUILTIN } from './db/migrations/023_categories.js';
 
 export const FEATURES = ['stylist', 'instalments', 'points', 'tryon', 'offers', 'gifts']; // task 62: selling gift cards
-export const LIMITS = ['stores', 'products', 'kiosks', 'team'];
+export const LIMITS = ['stores', 'products', 'kiosks', 'team', 'campaigns'];
 // team = active admins of the organisation + its open invites; kiosks = devices seen in the last 7 days.
+// campaigns (task 65) = Telegram messages to customers sent this calendar month (Tashkent).
 export const PLANS = {
-  start: { stores: 1, products: 300, kiosks: 2, team: 3, features: ['instalments'] },
-  pro: { stores: 3, products: 3000, kiosks: 10, team: 15, features: FEATURES },
-  biznes: { stores: 50, products: 20000, kiosks: 100, team: 100, features: FEATURES },
+  start: { stores: 1, products: 300, kiosks: 2, team: 3, campaigns: 2, features: ['instalments'] },
+  pro: { stores: 3, products: 3000, kiosks: 10, team: 15, campaigns: 8, features: FEATURES },
+  biznes: { stores: 50, products: 20000, kiosks: 100, team: 100, campaigns: 40, features: FEATURES },
 };
 export const PLAN_NAMES = Object.keys(PLANS);
 export const TRIAL_PLAN = 'pro';
@@ -21,11 +22,13 @@ export const GRACE_DAYS = 7;
 const DAY_MS = 86400000;
 const KIOSK_WINDOW_MS = 7 * DAY_MS; // the heartbeat forgets a device after a week (kiosk.js)
 const PLAN_KEY = { start: 'adm.plan.n_start', pro: 'adm.plan.n_pro', biznes: 'adm.plan.n_biznes' };
-const LIMIT_KEY = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team' };
+const LIMIT_KEY = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team', campaigns: 'adm.plan.l_campaigns' };
 const FEATURE_KEY = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers', gifts: 'adm.plan.f_gifts' };
 const iso = (ms) => new Date(ms).toISOString();
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// The first moment of this calendar month in Tashkent (UTC+5, no DST).
+export const monthStart = (now = Date.now()) => Date.parse(`${dayKey(now).slice(0, 7)}-01T00:00:00+05:00`);
 export const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 // A new organisation's trial: today and the next 13 days (Tashkent), of Pro.
 export const trialRow = (now = Date.now()) => ({ plan: TRIAL_PLAN, trial_until: addDays(dayKey(now), TRIAL_DAYS - 1) });
@@ -51,6 +54,7 @@ export async function used(q, orgId, what, now = Date.now()) {
   if (what === 'stores') return n(q('stores').where({ organization_id: orgId }));
   if (what === 'products') return n(q('products').whereIn('store_id', storesOfOrg(q, orgId)));
   if (what === 'kiosks') return n(q('kiosks').whereIn('store_id', storesOfOrg(q, orgId)).where('last_seen_at', '>=', iso(now - KIOSK_WINDOW_MS)));
+  if (what === 'campaigns') return n(q('campaigns').where({ organization_id: orgId }).where('queued_at', '>=', iso(monthStart(now))));
   return (await n(q('admins').where({ organization_id: orgId }).whereNull('disabled_at')))
     + (await n(q('admin_invites').where({ organization_id: orgId }).whereNull('used_at').where('expires_at', '>', iso(now))));
 }

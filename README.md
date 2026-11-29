@@ -65,6 +65,7 @@ What phase 3 (tasks 23–28, features seen in similar products) added:
   zero; audited). The customer list has a search by name or phone and a CSV export.
 - **Gift cards (62):** a shop's own "sovg'a kartasi", sold at the till, paid with at checkout or the till (see below).
 - **Mall pickup desk (63):** one place in a mall to collect every shop's part of a mall order (see below).
+- **Telegram messages (65):** a shop's message to customers who said yes to news (see below).
 
 Stack: Node.js 22 + Express 5, Knex with PostgreSQL in production (SQLite file in development), vanilla JS frontend,
 Caddy for HTTPS.
@@ -114,6 +115,7 @@ docker stop smartfit-testpg
 | `TRYON_PROVIDER` | empty | `hf-demo` → free **test** pictures through the public IDM-VTON Space on Hugging Face (upper garment only, ~30 s, refused when `NODE_ENV=production`; task 59; a free `HF_TOKEN` raises its GPU quota, which runs out after a couple of anonymous pictures). `gemini` → the try-on dresses the **whole outfit** with Google's image model through `GEMINI_API_KEY` (task 58). Empty → FASHN (one garment) as before. Never on by itself: the stylist's Gemini key alone doesn't switch pictures on. |
 | `GEMINI_TRYON_MODEL` | `gemini-nano-banana-2.1` | Image model for the Gemini try-on (Interactions API). Needs billing on the key: image models have no free tier. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | empty | Order status messages to customers, and the customer profile (task 27: "Profilimni saqlash", kiosk "Profil bilan kirish", bot commands `/profile` and `/delete`). Both needed; empty → no messages and no profile buttons. The profile page link in the bot chat needs `PUBLIC_URL`. |
+| `TELEGRAM_API_BASE` | empty | Task 65: another Bot API host for a local fake bot while testing (the token goes there too). Empty = `https://api.telegram.org`. Never set in production. |
 | `TELEGRAM_OWNER_CHAT_ID` | empty | Your own Telegram chat id (the product owner): every landing-page demo request is sent there once. Empty → requests wait in `/admin` → Tashkilotlar and are sent once it is set. Needs the bot above. |
 | `POSTGRES_PASSWORD` | — | docker compose only: the database password (compose builds `DATABASE_URL` from it, so letters and digits only, e.g. `openssl rand -hex 24`). Required by compose. |
 | `DOMAIN` | `localhost` | docker compose only: the HTTPS domain Caddy serves and gets a certificate for. |
@@ -565,6 +567,20 @@ re-encodes the picture as PNG through a canvas; the server takes only a PNG with
 side, plus a valid box. Products without their own cut-out use the demo drawings' box when they have a demo drawing;
 others are offered for the AI picture only, not drawn live. Moving a product between trousers and the other roles drops
 its cut-out (its line means something else).
+
+## Telegram messages to customers (task 65)
+
+Admin → "Xabarlar" (owner: the organisation's customers; manager: customers with an order or a waiting size at their
+store). A text ≤ 700 characters in uz and/or ru (each customer gets their own language, else the other), an optional
+picture (JPG/PNG/WebP, ≤ 2 MB; uploaded to Telegram once, then reused) and an optional button: the catalogue, one item
+or the catalogue with a promo code (link buttons need `PUBLIC_URL`). Who: everyone, bought / not bought in the last N
+days, bought from a category, points ≥ X, or waited for a size that is back. "Hisoblash" shows the count; "Yuborish"
+queues it. Only customers who turned on "Do'kon yangiliklari" on their profile page (off by default, also for every
+existing profile) get it; every message has "Xabarlar kerak emas", which turns it off at once. Sending runs in the
+server in the background, 25 a second; a Telegram 429 pauses it for the time Telegram asks. A message is claimed before
+it is sent and never sent twice — a crash mid-send loses that one message rather than repeating it. Per campaign: sent,
+failed, opted out, and orders placed within 7 days from carts opened through its link. Plan limit: 2 / 8 / 40 campaigns
+a month (Start / Pro / Biznes). Off without the bot (the page says so).
 
 ## Gift cards (task 62)
 

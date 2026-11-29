@@ -12,6 +12,7 @@ import { dbTime } from '../recommend/routes.js';
 import { handleProfileMessage } from '../profile.js';
 import { remindExpiring } from '../cart/points.js';
 import { flushDesk } from '../admin/desk.js';
+import { flushCampaigns, handleCampaignCallback } from '../campaigns.js';
 import { t, productName } from '../../public/shared/i18n.js';
 
 const DONE = ['delivered', 'cancelled']; // nothing more to say after these
@@ -269,6 +270,7 @@ export async function flushMallReport(db, telegram, now = Date.now()) {
 // "/start <token>" from the order link → the order's messages go to this chat. The first chat to link keeps it.
 // Profile deep links, shared contacts, /delete and /profile (task 27) go to src/profile.js first.
 export async function handleUpdate(db, update, send, opts) {
+  if (update?.callback_query) return handleCampaignCallback(db, update.callback_query, opts?.api); // task 65: "Xabarlar kerak emas"
   const m = update?.message;
   if (m?.chat?.type !== 'private') return;
   if (await handleProfileMessage(db, m, send, opts)) return;
@@ -282,13 +284,18 @@ export async function handleUpdate(db, update, send, opts) {
   if (!n) return send(chat, 'Buyurtma topilmadi yoki boshqa Telegram hisobiga ulangan.');
 }
 
-// Bot API call; errors carry Telegram's error_code (403 = blocked by the user). Messages never contain the token.
-export const telegramApi = (token, fetchFn = fetch) => async (method, body, timeoutMs = 10_000) => {
-  const res = await fetchFn(`https://api.telegram.org/bot${token}/${method}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+// Bot API call; errors carry Telegram's error_code (403 = blocked by the user) and, on 429, its retry_after (seconds).
+// A Blob in the body (task 65: a campaign's picture) goes as multipart; objects in it as JSON. Messages never contain the token.
+// TELEGRAM_API_BASE (task 65): another Bot API host, for a local fake bot in testing; unset = Telegram's own.
+export const telegramApi = (token, fetchFn = fetch, base = process.env.TELEGRAM_API_BASE?.trim() || 'https://api.telegram.org') => async (method, body, timeoutMs = 10_000) => {
+  const multipart = Object.values(body ?? {}).some((v) => v instanceof Blob);
+  const form = multipart && new FormData();
+  if (form) for (const [k, v] of Object.entries(body)) form.append(k, v instanceof Blob ? v : typeof v === 'object' ? JSON.stringify(v) : String(v), ...(v instanceof Blob ? ['photo'] : []));
+  const res = await fetchFn(`${base.replace(/\/+$/, '')}/bot${token}/${method}`, {
+    method: 'POST', ...(form ? { body: form } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await res.json().catch(() => ({}));
-  if (!data.ok) throw Object.assign(new Error(`${method} failed: ${data.error_code ?? res.status}`), { code: data.error_code ?? res.status });
+  if (!data.ok) throw Object.assign(new Error(`${method} failed: ${data.error_code ?? res.status}`), { code: data.error_code ?? res.status, retry: data.parameters?.retry_after });
   return data.result;
 };
 
@@ -318,14 +325,22 @@ export function startNotifications(db, { telegram = telegramConfig(), sms = smsS
   };
   setInterval(flush, everyMs).unref();
   if (!api) return;
+  // Task 65: campaigns in their own loop, once a second (RATE messages a tick), so a long one never holds up order messages.
+  let sending = false;
+  setInterval(async () => {
+    if (sending) return;
+    sending = true;
+    await flushCampaigns(db, api).catch((err) => console.error('campaign send failed:', err.message));
+    sending = false;
+  }, 1000).unref();
   (async () => {
     let offset = 0;
     for (;;) {
       try {
-        const updates = await api('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] }, 35_000);
+        const updates = await api('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] }, 35_000);
         for (const u of updates) {
           offset = u.update_id + 1;
-          await handleUpdate(db, u, send).catch((err) => console.error('telegram update failed:', err.message));
+          await handleUpdate(db, u, send, { api }).catch((err) => console.error('telegram update failed:', err.message));
         }
         if (updates.length) flush(); // answer a fresh link at once
       } catch (err) {

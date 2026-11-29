@@ -138,6 +138,18 @@ test('org isolation: an owner of org A never reads or changes org B, on every ad
     'PATCH /products/:id': async () => refused(await admin('PATCH', `/products/${B.product.id}`, { price: 1 }, ownerA)),
     'DELETE /products/:id': async () => refused(await admin('DELETE', `/products/${B.product.id}`, undefined, ownerA)),
     'PATCH /products/:id/fit': async () => refused(await admin('PATCH', `/products/${B.product.id}/fit`, { offset: 1 }, ownerA)),
+    // Task 65: org B's customers and campaigns are not org A's to count, list or message.
+    'GET /campaigns': async () => {
+      const [{ id }] = await db('campaigns').insert({ organization_id: orgB, text_uz: 'ORGB-CAMPAIGN', segment: '{"kind":"all"}', status: 'done', token: 'b'.repeat(32), queued_at: new Date().toISOString() }).returning('id');
+      const r = await admin('GET', '/campaigns', undefined, ownerA);
+      assert.equal(r.status, 200);
+      assert.ok(!JSON.stringify(r.body).includes('ORGB-CAMPAIGN'));
+      refused(await admin('GET', `/campaigns?store_id=${b1}`, undefined, ownerA));
+      await db('campaigns').where({ id }).del();
+    },
+    'POST /campaigns/preview': async () => refused(await admin('POST', '/campaigns/preview', { store_id: b1, segment: { kind: 'all' } }, ownerA)),
+    'POST /campaigns/photo': async () => refused(await admin('POST', `/campaigns/photo?store_id=${b1}`, undefined, ownerA, { raw: pngOf(4, 4), type: 'image/png' })),
+    'POST /campaigns': async () => refused(await admin('POST', '/campaigns', { store_id: b1, text_uz: 'X', segment: { kind: 'all' } }, ownerA)),
     // Task 64: org B's product's mirror picture is not org A's to set, move or remove.
     'POST /products/:id/mirror': async () => refused(await admin('POST', `/products/${B.product.id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerA, { raw: pngOf(4, 4), type: 'image/png' })),
     'PATCH /products/:id/mirror': async () => refused(await admin('PATCH', `/products/${B.product.id}/mirror`, { box: { ox: 0.5, oy: 0.2, width: 0.4, hem: 0.8 } }, ownerA)),
@@ -655,7 +667,7 @@ test('migration 012: existing stores, owners, managers and invites land in one d
       app.close();
     }
     // Down: back to 011 shape (store-less owners go), and up again.
-    for (let i = 47; i > 12; i--) await m.migrate.down(); // 047 … 013
+    for (let i = 48; i > 12; i--) await m.migrate.down(); // 048 … 013
     await m.migrate.down();
     assert.ok(!('organization_id' in (await m('stores').first())));
     assert.equal(await m('admins').where({ email: 'new.owner@old.uz' }).first(), undefined);

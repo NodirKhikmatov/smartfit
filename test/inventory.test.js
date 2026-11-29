@@ -50,6 +50,7 @@ test('migration 010: unique SKU per store, threshold default 1, existing lows pr
   try {
     await m.migrate.latest();
     await seed(m);
+    await m.migrate.down(); // 048
     await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045

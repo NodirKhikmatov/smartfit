@@ -191,6 +191,7 @@ test('migration 047 goes down and up', async () => {
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 048
     await m.migrate.down(); // 047
     assert.equal(await m.schema.hasColumn('products', 'mirror_url'), false);
     await m.migrate.latest();

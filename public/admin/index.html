@@ -60,6 +60,7 @@
           <li><a href="#/transfers" data-route="transfers"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#arrow-right"></use></svg><span data-i18n="adm.route.transfers"></span></a></li>
           <li><a href="#/demand" data-route="demand"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#trend-up"></use></svg><span data-i18n="adm.route.demand"></span></a></li>
           <li><a href="#/reviews" data-route="reviews"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#star"></use></svg><span data-i18n="adm.route.reviews"></span></a></li>
+          <li><a href="#/campaigns" data-route="campaigns"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#sparkle"></use></svg><span data-i18n="adm.route.campaigns"></span></a></li>
           <li><a href="#/qr" data-route="qr"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#qr"></use></svg><span data-i18n="adm.route.qr"></span></a></li>
           <li><a href="/staff/" data-route="staff"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#user"></use></svg><span data-i18n="adm.route.staff"></span></a></li>
           <li id="navOrgs" hidden><a href="#/orgs" data-route="orgs"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#store"></use></svg><span data-i18n="adm.route.orgs"></span></a></li>
@@ -490,6 +491,54 @@
       </section>
 
       <!-- QR -->
+      <!-- Task 65: Telegram messages to the shop's customers who said yes to news -->
+      <section data-page="campaigns" hidden>
+        <p class="muted" data-i18n="adm.camp.sub"></p>
+        <div id="campError"></div>
+        <p class="notice warn" id="campOff" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#info"></use></svg><span data-i18n="adm.camp.off"></span></p>
+        <div class="dash-grid">
+          <form class="card panel span-2 camp-form" id="campForm" novalidate aria-labelledby="campNewTitle">
+            <div class="panel-head"><div><h2 id="campNewTitle" data-i18n="adm.camp.new"></h2><p class="panel-sub" id="campLimit"></p></div></div>
+            <label class="field"><span data-i18n="field.text_uz"></span> <textarea name="text_uz" maxlength="700" rows="4" aria-describedby="campUzLeft"></textarea><span class="hint num" id="campUzLeft"></span></label>
+            <label class="field"><span data-i18n="field.text_ru"></span> <textarea name="text_ru" lang="ru" maxlength="700" rows="4" aria-describedby="campRuLeft"></textarea><span class="hint num" id="campRuLeft"></span></label>
+            <p class="hint" data-i18n="adm.camp.lang_hint"></p>
+            <label class="field"><span data-i18n="field.photo"></span> <input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <div class="form-grid">
+              <label class="field"><span data-i18n="field.button"></span> <select name="button"><option value="" data-i18n="adm.camp.btn_none"></option><option value="catalog" data-i18n="adm.camp.btn_catalog"></option><option value="item" data-i18n="adm.camp.btn_item"></option><option value="promo" data-i18n="adm.camp.btn_promo"></option></select></label>
+              <label class="field" id="campItemWrap" hidden><span data-i18n="adm.camp.item"></span> <input name="item_q" type="search" maxlength="60" autocomplete="off" data-i18n-placeholder="adm.camp.item_ph"> <select name="item"></select></label>
+              <label class="field" id="campPromoWrap" hidden><span data-i18n="field.promo_code"></span> <select name="promo"></select></label>
+            </div>
+            <fieldset class="camp-seg">
+              <legend data-i18n="adm.camp.who"></legend>
+              <div class="form-grid">
+                <label class="field"><span data-i18n="field.segment"></span> <select name="kind">
+                  <option value="all" data-i18n="adm.camp.seg_all"></option><option value="bought" data-i18n="adm.camp.seg_bought"></option><option value="not_bought" data-i18n="adm.camp.seg_not_bought"></option>
+                  <option value="category" data-i18n="adm.camp.seg_category"></option><option value="points" data-i18n="adm.camp.seg_points"></option><option value="back" data-i18n="adm.camp.seg_back"></option></select></label>
+                <label class="field" id="campDaysWrap" hidden><span data-i18n="field.segment_days"></span> <input name="days" type="number" min="1" max="365" step="1" value="30" inputmode="numeric"></label>
+                <label class="field" id="campCatWrap" hidden><span data-i18n="field.category"></span> <select name="category"></select></label>
+                <label class="field" id="campPointsWrap" hidden><span data-i18n="field.segment_points"></span> <input name="points" type="number" min="1" step="1" value="10000" inputmode="numeric"></label>
+              </div>
+            </fieldset>
+            <p class="camp-count" id="campCount" role="status"></p>
+            <p class="error" id="campFormError" role="alert"></p>
+            <div class="actions">
+              <button type="button" id="campPreview"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#user"></use></svg><span data-i18n="adm.camp.count"></span></button>
+              <button class="primary" id="campSend"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#arrow-right"></use></svg><span data-i18n="adm.camp.send"></span></button>
+            </div>
+          </form>
+          <section class="card panel span-2" aria-labelledby="campListTitle">
+            <div class="panel-head"><div><h2 id="campListTitle" data-i18n="adm.camp.sent_list"></h2><p class="panel-sub" data-i18n="adm.camp.sent_sub"></p></div></div>
+            <div class="table-wrap">
+              <table class="table">
+                <caption class="visually-hidden" data-i18n="adm.camp.sent_list"></caption>
+                <thead><tr><th data-i18n="adm.camp.message"></th><th class="num" data-i18n="adm.camp.sent"></th><th class="num hide-sm" data-i18n="adm.camp.failed"></th><th class="num hide-sm" data-i18n="adm.camp.opted_out"></th><th class="num" data-i18n="adm.camp.orders"></th></tr></thead>
+                <tbody id="campRows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
       <section data-page="reviews" hidden>
         <p class="muted" data-i18n="adm.reviews.sub"></p>
         <div id="reviewsError"></div>

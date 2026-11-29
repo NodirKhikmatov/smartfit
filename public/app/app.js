@@ -69,6 +69,9 @@ const savedCart = (t) => {
 let current = 'start';
 let request = null; // POST /api/recommend body
 let scanToken = null; // task 32: opened from a garment label; lets the item page ask for a fitting room (memory only)
+// Task 65: opened from a shop's Telegram message (?c=<campaign>): its cart remembers the campaign. Memory only (one page).
+let campaign = null;
+const campaignOf = () => campaign;
 let body = null; // { gender, height, weight } for POST /api/size
 let sizeInfo = null; // last /api/size answer: confidence for the results screen
 let sizeInput = null; // task 29: the usual size or tape numbers sent to /api/size (memory only; saved to a profile on request)
@@ -993,7 +996,7 @@ function addButton(items, card, className = 'primary wide', label = 'kiosk.add.b
       const add = { store_id: storeId, items: todo, rec, ...(rec && { outfit: items.map((p) => p.id) }) };
       if (mallLook) setMall(await api('/mall-cart/items', { token: mallCart?.token, mall_id: mallId, shops: byShop(items, todo) }));
       else if (inMall) setMall(await api('/mall-cart/items', { ...add, token: mallCart?.token, mall_id: mallId }));
-      else setCart(await api('/cart/items', { ...add, token: cart?.token }));
+      else setCart(await api('/cart/items', { ...add, token: cart?.token, ...(campaignOf() && { campaign: campaignOf() }) }));
     } catch (err) {
       msg.textContent = err.message;
       // Task 31: that size just sold out → offer to wait for it (once per card).
@@ -2044,6 +2047,11 @@ function startShop() {
   const linkItem = Number(params.get('item'));
   if (!kiosk && /^[a-f0-9]{32}$/.test(params.get('scan') ?? '')) scanToken = params.get('scan');
   params.delete('scan');
+  if (!kiosk && /^[a-f0-9]{32}$/.test(params.get('c') ?? '')) campaign = params.get('c');
+  if (params.has('c')) {
+    params.delete('c');
+    history.replaceState(history.state, '', `${location.pathname}?${params}`);
+  }
   if (storeId > 0 && Number.isInteger(linkItem) && linkItem > 0) {
     go('item', { replace: true, data: { item: linkItem } });
     params.delete('item'); // once: a later refresh restores the saved route instead

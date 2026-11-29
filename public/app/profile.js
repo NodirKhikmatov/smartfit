@@ -11,8 +11,8 @@ let profile = null, error = '';
 initLang();
 $('langBox').replaceChildren(langSwitch(() => render(), { short: true }));
 
-async function call(method = 'GET', path = '') {
-  const res = await fetch(`/api/profile/me/${token}${path}`, { method, headers: { 'accept-language': getLang() } });
+async function call(method = 'GET', path = '', body) {
+  const res = await fetch(`/api/profile/me/${token}${path}`, { method, headers: { 'accept-language': getLang(), ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || t('common.error'));
   return data;
@@ -78,9 +78,25 @@ function render() {
         el(o.url ? 'a' : 'div', { className: 'button store-link', ...(o.url && { href: o.url }) }, icon('receipt'),
           el('span', {}, el('strong', { textContent: `№ ${o.number} · ${o.store_name}` }), el('span', { className: 'meta', textContent: `${fmt.dateTime(o.created_at)} · ${fmt.som(o.total)} · ${stage(o)}` })),
           ...(o.url ? [icon('chevron-right')] : [])))))] : [el('p', { className: 'muted', textContent: t('kiosk.profile.orders_none') })])),
+    // Task 65: shop news by Telegram, off until the customer turns it on; every message also has a button to stop it.
+    el('section', { className: 'card' }, el('h2', { textContent: t('kiosk.news.title') }),
+      el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: p.news, onchange: (e) => setNews(e.currentTarget) }), el('span', { textContent: t('kiosk.news.switch', { org: p.organization }) })),
+      el('p', { className: 'meta', textContent: t('kiosk.news.hint') })),
     el('p', { className: 'meta', textContent: t('kiosk.profile.consent_at', { date: fmt.dateTime(p.consent_at) }) }),
     el('button', { type: 'button', className: 'danger wide', onclick: remove }, icon('trash'), el('span', { textContent: t('kiosk.profile.delete') })),
   );
+}
+
+async function setNews(box) {
+  box.disabled = true;
+  try {
+    profile.news = (await call('PATCH', '/news', { news: box.checked })).news;
+  } catch (err) {
+    box.checked = !box.checked;
+    $('body').prepend(el('p', { className: 'error', role: 'alert', textContent: err.message }));
+  } finally {
+    box.disabled = false;
+  }
 }
 
 async function cancel(a, btn) {

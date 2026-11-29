@@ -149,11 +149,19 @@ export function createProfileRouter(db, { telegram, limit, pollLimit, now = Date
       .where('a.profile_id', p.id).whereNull('a.notified_at').orderBy('a.id', 'desc')
       .select('a.id', 'a.size', 'a.created_at', 'pr.id as product_id', 'pr.name', 'pr.name_ru', 'pr.image_url', 's.name as store_name');
     res.json({
-      organization: org?.name ?? '', name: p.name, phone: p.phone, lang: p.lang, consent_at: stamp(p.consent_at),
+      organization: org?.name ?? '', name: p.name, phone: p.phone, lang: p.lang, consent_at: stamp(p.consent_at), news: p.news_at != null, // task 65
       ...Object.fromEntries(NUMBERS.map((k) => [k, p[k]])), looks,
       alerts: alerts.map((a) => ({ ...a, created_at: stamp(a.created_at) })), points,
       orders: orders.map(({ notify_token, created_at, ...o }) => ({ ...o, created_at: stamp(created_at), url: notify_token ? `/order/${notify_token}` : null })),
     });
+  });
+
+  // Task 65: { news: true | false } — shop news by Telegram from this organisation (off by default).
+  r.patch('/me/:token/news', limit, async (req, res) => {
+    const p = await byAccess(req.params.token);
+    if (typeof req.body?.news !== 'boolean') throw fail(400, 'err.bad_request');
+    await db('customer_profiles').where({ id: p.id }).update({ news_at: req.body.news ? iso(now()) : null });
+    res.json({ news: req.body.news });
   });
 
   r.delete('/me/:token/alerts/:id', limit, async (req, res) => {
@@ -192,6 +200,9 @@ export async function deleteProfiles(db, ids) {
     }
     await trx('profile_tokens').whereIn('profile_id', ids).del();
     await trx('stock_alerts').whereIn('profile_id', ids).del();
+    // Task 65: their campaign rows keep only a count: the Telegram id goes, and nothing waiting is sent.
+    await trx('campaign_recipients').whereIn('profile_id', ids).whereIn('state', ['queued']).update({ state: 'skipped' });
+    await trx('campaign_recipients').whereIn('profile_id', ids).update({ chat_id: 0 });
     await trx('customer_looks').whereIn('profile_id', ids).del();
     return trx('customer_profiles').whereIn('id', ids).del();
   });

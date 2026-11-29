@@ -36,6 +36,7 @@ import { cashRoutes, PAID_WITH } from './cash.js';
 import { profitRoutes } from './profit.js';
 import { giftRoutes } from './gifts.js';
 import { deskRoutes } from './desk.js';
+import { campaignRoutes } from '../campaigns.js';
 import { imageSize } from './malls.js';
 import { fitBoxProblem, FIT_KEYS, GARMENT_ART } from '../../public/app/pose.js';
 import { payWithGift, giftShare, returnGift } from '../cart/gift.js';
@@ -281,7 +282,7 @@ const stockTotals = (db) => db('product_stock as ps').join('products as pp', 'pp
   .sum({ thin: db.raw('case when ps.quantity - ps.reserved <= st.low_stock_threshold then 1 else 0 end') })
   .groupBy('ps.product_id');
 
-export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, now = Date.now } = {}) {
+export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, telegram = false, now = Date.now } = {}) {
   const imageDir = path.resolve(uploadDir, 'products');
   const secret = tokenSecret();
   const lock = createLock(); // task 54: per IP, per email + IP, per account's second step
@@ -977,6 +978,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
   offerRoutes(r, db, { uploadDir }); // task 43
   pointsRoutes(r, db, { resolveStore }); // task 34
   deskRoutes(r, db); // task 63
+  campaignRoutes(r, db, { resolveStore, telegram, uploadDir, now }); // task 65
   giftRoutes(r, db, { resolveStore }); // task 62
   reviewRoutes(r, db); // task 46
   stockRoutes(r, db, { findProduct }); // task 47

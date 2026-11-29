@@ -160,7 +160,7 @@ const feat = (f) => !me?.plan || me.plan.features.includes(f);
 const PLAN_NAME = { start: 'adm.plan.n_start', pro: 'adm.plan.n_pro', biznes: 'adm.plan.n_biznes' };
 const PLAN_STATE = { active: 'adm.plan.s_active', trial: 'adm.plan.s_trial', paid: 'adm.plan.s_paid', grace: 'adm.plan.s_grace', readonly: 'adm.plan.s_readonly' };
 const STATE_TONE = { active: 'ok', paid: 'ok', trial: 'accent', grace: 'warn', readonly: 'off' };
-const LIMIT_NAME = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team' };
+const LIMIT_NAME = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team', campaigns: 'adm.plan.l_campaigns' };
 const FEATURE_NAME = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers' };
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1); // the limit names are written to sit inside the error sentence
 const stateBadge = (state) => el('span', { className: `badge ${STATE_TONE[state]}`, textContent: t(PLAN_STATE[state]) });
@@ -301,6 +301,7 @@ const PAGES = {
   transfers: { title: 'adm.route.transfers', load: loadTransfers }, // task 52
   demand: { title: 'adm.route.demand', load: loadDemand },
   reviews: { title: 'adm.route.reviews', load: loadReviews }, // task 46
+  campaigns: { title: 'adm.route.campaigns', load: loadCampaigns, poll: () => loadCampaigns(true) }, // task 65
   qr: { title: 'adm.route.qr', load: loadQr },
   settings: { title: 'adm.route.settings', load: loadSettings },
   orgs: { title: 'adm.route.orgs', load: loadOrgs },
@@ -4017,6 +4018,103 @@ $('deskInvite').onsubmit = async (e) => {
       el('p', { className: 'muted qr-url', textContent: r.url }), el('div', { className: 'actions' }, el('button', { type: 'button', onclick: copy }, t('adm.qr.copy'))));
     loadMall(true);
   } catch (err) { $('deskInviteError').textContent = err.message; } finally { $('deskInviteGo').disabled = false; }
+};
+
+// ---------- Task 65: "Xabarlar". A message in uz and/or ru, an optional picture and button, who gets it (counted
+// before sending), and the numbers of what was sent. Sending happens on the server in the background; this page polls.
+const cmf = $('campForm');
+const campStore = () => Number(scope || stores[0]?.id || me.store_id || 0);
+const SEG_FIELDS = { bought: ['campDaysWrap'], not_bought: ['campDaysWrap'], category: ['campCatWrap'], points: ['campPointsWrap'] };
+const SEG_NAME = { all: 'adm.camp.seg_all', bought: 'adm.camp.seg_bought', not_bought: 'adm.camp.seg_not_bought', category: 'adm.camp.seg_category', points: 'adm.camp.seg_points', back: 'adm.camp.seg_back' };
+let campPromos = null;
+function campFields() {
+  for (const id of ['campDaysWrap', 'campCatWrap', 'campPointsWrap']) $(id).hidden = !(SEG_FIELDS[cmf.kind.value] ?? []).includes(id);
+  $('campItemWrap').hidden = cmf.button.value !== 'item';
+  $('campPromoWrap').hidden = cmf.button.value !== 'promo';
+  for (const [k, id] of [['text_uz', 'campUzLeft'], ['text_ru', 'campRuLeft']]) $(id).textContent = t('adm.camp.left', { n: 700 - cmf[k].value.length });
+  $('campCount').textContent = '';
+}
+const segmentOf = () => {
+  const k = cmf.kind.value;
+  return { kind: k, ...(SEG_FIELDS[k]?.[0] === 'campDaysWrap' && { days: Number(cmf.days.value) }), ...(k === 'category' && { category_id: Number(cmf.category.value) }), ...(k === 'points' && { points: Number(cmf.points.value) }) };
+};
+async function loadCampaigns(quiet) {
+  const seq = (loads.camp = (loads.camp || 0) + 1);
+  if (!quiet) {
+    cmf.category.replaceChildren(...catsOf(campStore()).filter((c) => !c.hidden).map((c) => el('option', { value: c.id, textContent: catText(c) })));
+    campFields();
+    if (campPromos === null) {
+      campPromos = me.role === 'manager' ? [] : await call(`/promos?${qs({ organization_id: orgOfStore(campStore()) })}`).catch(() => []);
+      cmf.promo.replaceChildren(...campPromos.filter((p) => p.active).map((p) => el('option', { value: p.id, textContent: p.code })));
+      cmf.button.querySelector('[value=promo]').hidden = !cmf.promo.options.length;
+    }
+  }
+  try {
+    const r = await call(`/campaigns?${qs({ store_id: campStore() })}`);
+    if (seq !== loads.camp) return;
+    stateBox($('campError'));
+    $('campOff').hidden = r.enabled;
+    $('campSend').disabled = !r.enabled;
+    $('campLimit').textContent = r.limit.max == null ? '' : t('adm.camp.limit', { used: r.limit.used, max: r.limit.max });
+    if (!r.items.length) return emptyRow($('campRows'), 5, { ic: 'sparkle', title: t('adm.camp.none'), text: t('adm.camp.none_text') });
+    $('campRows').replaceChildren(...r.items.map((c) => el('tr', {},
+      el('td', {}, el('div', { className: 'camp-text', textContent: (getLang() === 'ru' ? c.text_ru || c.text_uz : c.text_uz || c.text_ru) ?? '' }),
+        el('div', { className: 'sizes', textContent: [fmt.dateTime(c.queued_at), t(SEG_NAME[c.segment.kind]), t('adm.camp.of_total', { n: c.total }),
+          c.waiting ? t('adm.camp.sending', { n: c.waiting }) : t('adm.camp.done')].join(' · ') })),
+      el('td', { className: 'num', textContent: fmt.num(c.sent) }),
+      el('td', { className: 'num hide-sm', textContent: fmt.num(c.failed) }),
+      el('td', { className: 'num hide-sm', textContent: fmt.num(c.opted_out) }),
+      el('td', { className: 'num' }, fmt.num(c.orders), c.revenue ? el('div', { className: 'sizes', textContent: money(c.revenue) }) : ''))));
+  } catch (err) {
+    if (seq === loads.camp) stateBox($('campError'), err, () => loadCampaigns());
+  }
+}
+cmf.oninput = (e) => { if (e.target.name !== 'item_q') campFields(); };
+cmf.onchange = (e) => { if (['kind', 'button'].includes(e.target.name)) campFields(); };
+let itemTimer;
+cmf.item_q.oninput = () => {
+  clearTimeout(itemTimer);
+  itemTimer = setTimeout(async () => {
+    const r = await call(`/products?${qs(scoped({ q: cmf.item_q.value.trim(), limit: 20 }))}`).catch(() => ({ items: [] }));
+    cmf.item.replaceChildren(...r.items.map((p) => el('option', { value: p.id, textContent: [productName(p), p.sku].filter(Boolean).join(' · ') })));
+  }, 300);
+};
+$('campPreview').onclick = async () => {
+  $('campFormError').textContent = '';
+  try {
+    const r = await call('/campaigns/preview', { method: 'POST', body: { store_id: campStore(), segment: segmentOf() } });
+    $('campCount').textContent = t('adm.camp.counted', { n: r.count, uz: r.uz, ru: r.ru });
+  } catch (err) { $('campFormError').textContent = err.message; }
+};
+cmf.onsubmit = async (e) => {
+  e.preventDefault();
+  $('campFormError').textContent = '';
+  if (!cmf.text_uz.value.trim() && !cmf.text_ru.value.trim()) return void ($('campFormError').textContent = t('adm.camp.need_text'));
+  let n;
+  try { n = (await call('/campaigns/preview', { method: 'POST', body: { store_id: campStore(), segment: segmentOf() } })).count; } catch (err) { return void ($('campFormError').textContent = err.message); }
+  $('campCount').textContent = t('adm.camp.counted_short', { n });
+  if (!n) return void ($('campFormError').textContent = t('err.campaign_empty'));
+  if (!(await confirmDialog({ title: t('adm.camp.confirm', { n }), text: t('adm.camp.confirm_text'), ok: t('adm.camp.send') }))) return;
+  $('campSend').disabled = true;
+  try {
+    let photo_url = null;
+    const file = cmf.photo.files[0];
+    if (file) {
+      if (file.size > 2 * 1024 * 1024) throw new Error(t('adm.form.image_big'));
+      photo_url = (await call(`/campaigns/photo?${qs({ store_id: campStore() })}`, { method: 'POST', raw: file, type: file.type || 'application/octet-stream' })).photo_url;
+    }
+    const button = cmf.button.value || null;
+    await call('/campaigns', { method: 'POST', body: { store_id: campStore(), text_uz: cmf.text_uz.value.trim() || null, text_ru: cmf.text_ru.value.trim() || null, photo_url, button,
+      ...(button === 'item' && { product_id: Number(cmf.item.value) || 0 }), ...(button === 'promo' && { promo_code_id: Number(cmf.promo.value) || 0 }), segment: segmentOf() } });
+    cmf.reset();
+    campFields();
+    toast(t('adm.camp.queued', { n }));
+    loadCampaigns(true);
+  } catch (err) {
+    $('campFormError').textContent = err.message;
+  } finally {
+    $('campSend').disabled = false;
+  }
 };
 
 // A shop's directory entry: floor, unit, shown or hidden, its logo.

@@ -19,6 +19,7 @@ import { allows, shopOpen } from '../plans.js';
 import { orderLines } from '../reviews.js';
 import { moved } from '../movements.js';
 import { findGift, giftProblem, takeGift, spendGift, refundGift } from './gift.js';
+import { campaignFor, stillCounts } from '../campaigns.js';
 
 export const HOLD_MS = 15 * 60 * 1000;
 export const HANDOFF_MS = 5 * 60 * 1000; // how long the kiosk's "continue on your phone" QR works
@@ -335,7 +336,7 @@ export function parseItems(items) {
 // points (task 34) = so'm of points spent and the profile they come from; split over the lines after the discounts.
 // Per-store display number: the UPDATE locks the store row, so parallel orders get 1, 2, 3… with no gaps or repeats.
 // gift (task 62) = { card, amount }: what the card pays of the goods after points, split over the lines (order_items.gift).
-export async function insertOrder(trx, store, c, lines, { method = 'cashier', notifyToken, recommendationId = null, holdMs = HOLD_MS, client = null, pr = null, promo = null, points = 0, profileId = null, instalment = null, group = {}, gift = null }) {
+export async function insertOrder(trx, store, c, lines, { method = 'cashier', notifyToken, recommendationId = null, holdMs = HOLD_MS, client = null, pr = null, promo = null, points = 0, profileId = null, instalment = null, group = {}, gift = null, campaignId = null }) {
   await shopOpen(trx, store.id); // task 45: a read-only shop takes no order (every order of every route is made here)
   const subtotal = lines.reduce((s, l) => s + l.unit_price * l.quantity, 0);
   const d = pr ? { bundle_discount: pr.bundle_discount, promo_discount: pr.promo_discount, promo_code_id: promo?.id ?? null, promo_code: promo?.code ?? null } : {};
@@ -348,7 +349,7 @@ export async function insertOrder(trx, store, c, lines, { method = 'cashier', no
   const inst = instalment ? { instalment_months: instalment.months, instalment_percent: instalment.percent, instalment_monthly: monthly(t.total, instalment.months, instalment.percent) } : {};
   await trx('stores').where({ id: store.id }).increment('order_seq', 1);
   const { order_seq: number } = await trx('stores').where({ id: store.id }).first('order_seq');
-  const [{ id }] = await trx('orders').insert({ store_id: store.id, number, ...c, ...t, ...d, ...inst, ...(gift && { gift_card_id: gift.card.id, gift_last4: gift.card.last4 }), points_discount: points, profile_id: profileId, payment_method: method, notify_token: notifyToken, recommendation_id: recommendationId, client, ...group, expires_at: iso(Date.now() + holdMs) }).returning('id');
+  const [{ id }] = await trx('orders').insert({ store_id: store.id, number, ...c, ...t, ...d, ...inst, ...(gift && { gift_card_id: gift.card.id, gift_last4: gift.card.last4 }), points_discount: points, profile_id: profileId, campaign_id: campaignId, payment_method: method, notify_token: notifyToken, recommendation_id: recommendationId, client, ...group, expires_at: iso(Date.now() + holdMs) }).returning('id');
   // discount = everything taken off the line (points too), so a return refunds the money paid; points = the points part.
   await trx('order_items').insert(lines.map((l, i) => ({ order_id: id, product_id: l.product_id, size: l.size, quantity: l.quantity, unit_price: l.unit_price, discount: off[i] + pts[i], points: pts[i], gift: gs[i] })));
   return id;
@@ -445,7 +446,8 @@ export async function placeOrder(trx, cart, b, { method, want, months, gift = 0 
   const instalment = months === null ? null : termsOf(store)?.find((x) => x.months === months);
   if (months !== null && (!instalment || owed < 1)) throw fail(409, 'err.instalment_term');
   const profileId = cfg && cart.profile_id ? cart.profile_id : null; // earns on hand-over even when no points were spent
-  const id = await insertOrder(trx, store, c, priced, { method, notifyToken, recommendationId: cart.recommendation_id, pr, promo: pr.promo, points: want, profileId, instalment, group, gift: card && { card, amount: gift } });
+  const campaignId = (await stillCounts(trx, cart.campaign_id)) ? cart.campaign_id : null; // task 65: came from a campaign's link this week
+  const id = await insertOrder(trx, store, c, priced, { method, notifyToken, recommendationId: cart.recommendation_id, pr, promo: pr.promo, points: want, profileId, instalment, group, gift: card && { card, amount: gift }, campaignId });
   if (want) await spend(trx, cfg, cart.profile_id, id, want);
   if (card) await spendGift(trx, card, gift, { orderId: id, storeId: store.id });
   await trx('carts').where({ id: cart.id }).del(); // reserved stays: the order owns the hold now
@@ -475,6 +477,9 @@ export function createCartRouter(db, { methods = CASHIER, link = () => null, max
         if (!Number.isInteger(b.store_id) || !(await trx('stores').where({ id: b.store_id }).first('id'))) throw fail(404, 'err.store_not_found');
         cart = await openCart(trx, req, b.store_id, maxOpenCarts);
       }
+      // Task 65: opened through a campaign's link (?c=): the cart remembers that campaign (a later link replaces it).
+      const cid = b.campaign ? await campaignFor(trx, b.campaign, cart.store_id) : null;
+      if (cid) await trx('carts').where({ id: cart.id }).update({ campaign_id: cid });
       return addLines(trx, cart, items, b);
     }).catch(missedThen(db));
     res.json(await view(cart));

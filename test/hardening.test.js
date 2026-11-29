@@ -321,6 +321,7 @@ test('migration 011 down and up', async () => {
   try {
     await m.migrate.latest();
     await seed(m);
+    await m.migrate.down(); // 048
     await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
