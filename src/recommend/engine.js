@@ -32,14 +32,14 @@ export async function filterCandidates(db, { storeId, storeIds = null, gender, s
     .whereRaw('p.temp_min <= cast(? as real) and p.temp_max >= cast(? as real)', [temperature + spread, temperature - spread])
     .whereRaw('s.quantity - s.reserved > 0')
     .orderBy(['p.id', 's.id'])
-    .select('p.id', 'p.name', 'p.name_ru', 'p.category', 'p.category_id', 'p.sizes as size_list', 'p.gender', 'p.color', 'p.style', 'p.price', 'p.discount_price', 'p.temp_min', 'p.temp_max', 'p.waterproof', 'p.image_url', 'p.shelf_location', 'p.fit_offset', 's.size', ...(storeIds ? ['p.store_id'] : []));
+    .select('p.id', 'p.name', 'p.name_ru', 'p.category', 'p.category_id', 'p.sizes as size_list', 'p.gender', 'p.color', 'p.style', 'p.price', 'p.discount_price', 'p.temp_min', 'p.temp_max', 'p.waterproof', 'p.image_url', 'p.shelf_location', 'p.fit_offset', 'p.mirror_url', 'p.mirror_box', 's.size', ...(storeIds ? ['p.store_id'] : []));
   // Task 23: a product that runs small or big is offered one size up or down (clamped to its sizes), and only if that
   // size has free stock: never the customer's own size, which is known not to fit.
   const fits = await fitOf(db, [...new Map(rows.map((r) => [r.id, r])).values()]);
   // Task 48: the customer's size in each item's own shop (its size chart; none = the built-in size, as before).
   const charts = await chartLookup(db, storeIds ?? [storeId]);
   const byId = new Map();
-  for (const { fit_offset, size_list, ...r } of rows) {
+  for (const { fit_offset, size_list, mirror_url, mirror_box, ...r } of rows) {
     const general = sizes[sizeKey[r.category]];
     const own = shopSize(charts, r, { storeId: r.store_id ?? storeId, audience, gender, own: general });
     const offset = fits.get(r.id).offset;
@@ -51,7 +51,8 @@ export async function filterCandidates(db, { storeId, storeIds = null, gender, s
       byId.get(r.id).sizes.push(r.size);
       continue;
     }
-    byId.set(r.id, { ...r, waterproof: Boolean(r.waterproof), size: known ? r.size : null, ...(known ? {} : { sizes: [r.size] }), unit_price: unitPrice(r),
+    byId.set(r.id, { ...r, ...(mirror_url && mirror_box && { mirror: { url: mirror_url, box: typeof mirror_box === 'string' ? JSON.parse(mirror_box) : mirror_box } }), // task 64: the live mirror's cut-out
+      waterproof: Boolean(r.waterproof), size: known ? r.size : null, ...(known ? {} : { sizes: [r.size] }), unit_price: unitPrice(r),
       fit_offset: offset, fit_from: want && want !== base ? base : null, ...(own !== general && { chart_from: general, chart_size: own }) });
   }
   return [...byId.values()];

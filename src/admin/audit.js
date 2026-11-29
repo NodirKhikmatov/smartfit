@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = [
   'team.reset_link', 'org.two_step', // task 54
   'org.gifts', 'gift.sell', 'gift.adjust', 'order.gift', // task 62
   'mall.desk', 'order.desk', 'desk.receive', 'desk.handover', // task 63
+  'product.mirror', 'product.mirror_delete', // task 64
 ];
 export const AUDIT_ENTITIES = ['product', 'order', 'fitting', 'store', 'team', 'account', 'sync_key', 'stock', 'org', 'demo', 'promo', 'category', 'mall', 'points', 'offer', 'review', 'size_chart', 'cash', 'transfer', 'gift', 'desk'];
 

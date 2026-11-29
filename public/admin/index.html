@@ -1558,6 +1558,34 @@
       </div>
       <p class="error" id="imgError" role="alert"></p>
     </div>
+    <!-- Task 64: the product's own picture for the live mirror: a cut-out (transparent, or made from a white background
+         here in the browser) and its fit box, dragged over it -->
+    <div id="mirrorWrap" hidden>
+      <h3 data-i18n="adm.mirror.title"></h3>
+      <p class="hint" data-i18n="adm.mirror.hint"></p>
+      <div class="bar" id="mirrorNow" hidden>
+        <img id="mirrorThumb" class="mirror-thumb" alt="">
+        <span class="grow muted" data-i18n="adm.mirror.saved"></span>
+        <button type="button" id="mirrorEditBox"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#edit"></use></svg><span data-i18n="adm.mirror.edit_box"></span></button>
+        <button type="button" class="danger" id="mirrorRemove"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#trash"></use></svg><span data-i18n="adm.form.image_remove"></span></button>
+      </div>
+      <label class="field"><span data-i18n="adm.mirror.file"></span> <input id="mirrorFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <div id="mirrorEdit" hidden>
+        <p class="hint" id="mirrorHow"></p>
+        <div class="fit-stage" id="fitStage">
+          <canvas id="mirrorCanvas"></canvas>
+          <div class="fit-line fit-top" id="fitTop"><button type="button" class="fit-grab" id="fitTopGrab"></button><button type="button" class="fit-end" id="fitL"></button><button type="button" class="fit-end" id="fitR"></button></div>
+          <div class="fit-line fit-hem" id="fitHem"><button type="button" class="fit-grab" id="fitHemGrab"></button></div>
+          <div class="fit-line fit-mid" id="fitMid"><button type="button" class="fit-grab" id="fitMidGrab"></button></div>
+        </div>
+        <p class="hint" data-i18n="adm.mirror.keys"></p>
+        <p class="error" id="mirrorError" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="mirrorCancel" data-i18n="common.cancel"></button>
+          <button type="button" class="primary" id="mirrorSave" data-i18n="adm.mirror.save"></button>
+        </div>
+      </div>
+    </div>
     <h3 data-i18n="adm.form.sizes"></h3>
     <div class="stock" id="stock"></div>
     <details class="moves" id="moveWrap">

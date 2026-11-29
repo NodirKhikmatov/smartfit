@@ -64,3 +64,48 @@ export function compact(n, { k, m }) {
 
 // Stock heat level of one size: 0 = sold out, 1 = running out (≤ low), 2 = fine.
 export const stockLevel = (free, low = 1) => (free <= 0 ? 0 : free <= low ? 1 : 2);
+
+// Task 64: a product photo on a white background → a cut-out. data = RGBA bytes (ImageData.data) of a w × h picture,
+// changed in place. Near-white pixels joined to the picture's edge become transparent (a flood fill from every edge
+// pixel, 4-neighbour), so white inside the garment (a print, a collar) stays. A picture that already has transparent
+// edge pixels is left as it is. → true when anything was cleared.
+export function whiteToClear(data, w, h, { min = 232, spread = 24 } = {}) {
+  const white = (i) => {
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+    return data[i * 4 + 3] > 0 && r >= min && g >= min && b >= min && Math.max(r, g, b) - Math.min(r, g, b) <= spread;
+  };
+  const edge = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+  if (edge.some((i) => data[i * 4 + 3] < 250)) return false; // already a cut-out
+  const seen = new Uint8Array(w * h);
+  const stack = edge.filter(white);
+  let n = 0;
+  for (const i of stack) seen[i] = 1;
+  while (stack.length) {
+    const i = stack.pop();
+    data[i * 4 + 3] = 0;
+    n++;
+    const x = i % w, y = (i - x) / w;
+    for (const j of [x > 0 && i - 1, x < w - 1 && i + 1, y > 0 && i - w, y < h - 1 && i + w]) {
+      if (j !== false && !seen[j] && white(j)) { seen[j] = 1; stack.push(j); }
+    }
+  }
+  return n > 0;
+}
+
+// The opaque part of a cut-out → a first fit box for its role (shares of the picture), for the admin to drag into place:
+// the centre, the shoulder (trousers: waist) line a little below the top, the hem at the bottom.
+export function startBox(data, w, h, role) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (data[(y * w + x) * 4 + 3] < 128) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+  const r = (v) => Math.round(v * 1000) / 1000;
+  const bw = (x1 - x0 + 1) / w, bh = (y1 - y0 + 1) / h, top = y0 / h;
+  const ox = (x0 + x1 + 1) / 2 / w;
+  const width = Math.min(bw * (role === 'bottom' ? 0.85 : 0.6), 2 * Math.min(ox, 1 - ox));
+  return { ox: r(ox), oy: r(top + bh * (role === 'bottom' ? 0.03 : 0.15)), width: r(width), hem: r(Math.min(1, top + bh)) }; // a top's collar sits above its shoulders
+}

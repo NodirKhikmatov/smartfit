@@ -15,6 +15,7 @@ import { createAdmin, createAdminRouter } from '../src/admin/routes.js';
 import { AUDIT_ACTIONS } from '../src/admin/audit.js';
 import { codeFor } from './helpers/account.js';
 import { deskGroup } from './helpers/desk.js';
+import { png as pngOf } from './helpers/png.js';
 import { markPaid } from '../src/cart/cart.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
@@ -248,6 +249,7 @@ test('every mutating admin route writes an audit row', async () => {
     return (await call('POST', `/api/cart/${cart.body.token}/checkout`, { fulfillment: 'pickup', name: 'Aziz', phone: '+998901234567' })).body.order;
   }
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
+  const rgba = pngOf(8, 8); // task 64: a real RGBA PNG
   const member = async () => {
     await createAdmin(db, { email: `walk${Date.now()}@smartfit.uz`, password: 'walk-pass-1', storeId: tashkent, role: 'manager' });
     return db('admins').orderBy('id', 'desc').first();
@@ -383,6 +385,18 @@ test('every mutating admin route writes an audit row', async () => {
     'POST /orders/:id/pay': ['order.pay', async () => admin('POST', `/orders/${(await pendingOrder()).id}/pay`, { method: 'cash' }, managerToken)],
     'POST /cash/close': ['cash.close', async () => admin('POST', '/cash/close', { day: '2020-01-01', counted: 0 }, managerToken)], // task 51
     'POST /orders/:id/status': ['order.status', async () => admin('POST', `/orders/${(await pendingOrder()).id}/status`, { status: 'cancelled' }, managerToken)],
+    // Task 64: the mirror cut-out, its box, its removal.
+    'POST /products/:id/mirror': ['product.mirror', async () => admin('POST', `/products/${(await product()).id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerToken, { raw: rgba, type: 'image/png' })],
+    'PATCH /products/:id/mirror': ['product.mirror', async () => {
+      const p = await product();
+      await admin('POST', `/products/${p.id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerToken, { raw: rgba, type: 'image/png' });
+      return admin('PATCH', `/products/${p.id}/mirror`, { box: { ox: 0.5, oy: 0.25, width: 0.4, hem: 0.85 } }, ownerToken);
+    }],
+    'DELETE /products/:id/mirror': ['product.mirror_delete', async () => {
+      const p = await product();
+      await admin('POST', `/products/${p.id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerToken, { raw: rgba, type: 'image/png' });
+      return admin('DELETE', `/products/${p.id}/mirror`, undefined, ownerToken);
+    }],
     'PATCH /products/:id/fit': ['product.fit', async () => admin('PATCH', `/products/${(await product()).id}/fit`, { offset: 1 }, ownerToken)],
     'POST /orders/:id/returns': ['order.return', async () => {
       const o = await pendingOrder();

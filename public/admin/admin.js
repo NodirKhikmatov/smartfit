@@ -2,7 +2,8 @@
 // Filters, sort and page live in the hash, so a refresh or a shared link opens the same view.
 import { icon, toast, confirmDialog, showAfter, stars, printFrame, printGift, svgNode } from '/shared/ui.js';
 import { t, fmt, initLang, getLang, langSwitch, productName } from '/shared/i18n.js';
-import { parseHash, buildHash, offsetOf, pageInfo, delta, share, compact, stockLevel } from './util.js';
+import { parseHash, buildHash, offsetOf, pageInfo, delta, share, compact, stockLevel, whiteToClear, startBox } from './util.js';
+import { GARMENT_ART, fitBoxProblem } from '/app/pose.js';
 import { lineChart, funnelChart } from './charts.js';
 
 const CATEGORIES = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
@@ -1271,6 +1272,7 @@ function openForm(p) {
   $('imgError').textContent = '';
   $('imgFile').value = '';
   showImage(p?.image_url);
+  showMirror(p);
   $('dlg').showModal();
 }
 // Task 47: the product's stock history (every change: the form, CSV, the sync API, receiving, counts, sales, returns).
@@ -1418,6 +1420,142 @@ $('imgRemove').onclick = async () => {
     reloadProducts();
   } catch (err) { $('imgError').textContent = err.message; }
 };
+// ---------- Task 64: "Ko'zgu uchun rasm". The picked file is drawn on a canvas (≤ 1024 px a side): a PNG with a
+// transparent edge stays as it is, anything else loses the near-white background joined to its edges. Every picture is
+// re-encoded as PNG by the canvas before upload (nothing else of the original file goes). Then three lines are dragged
+// over it: the shoulder line (trousers: the waist) with its two ends, the hem, the centre. Keys: arrows move the focused one.
+const MIRROR_SIDE = 1024;
+let fit = null; // { box, fresh } while the editor is open (fresh: a new picture on the canvas to upload)
+const mirrorOk = (p) => p && GARMENT_ART[p.category] && p.audience === 'adult';
+function showMirror(p) {
+  $('mirrorWrap').hidden = !mirrorOk(p);
+  $('mirrorEdit').hidden = true;
+  $('mirrorFile').value = '';
+  $('mirrorError').textContent = '';
+  fit = null;
+  $('mirrorNow').hidden = !p?.mirror_url;
+  if (p?.mirror_url) $('mirrorThumb').src = p.mirror_url;
+}
+const shareText = (v) => `${Math.round(v * 1000) / 10}%`;
+function drawFit() {
+  const b = fit.box, st = $('fitStage').style;
+  st.setProperty('--ox', b.ox);
+  st.setProperty('--oy', b.oy);
+  st.setProperty('--w', b.width);
+  st.setProperty('--hem', b.hem);
+  const bottom = editing.category === 'bottom';
+  const name = (k) => t({ top: bottom ? 'adm.mirror.waist' : 'adm.mirror.top', hem: 'adm.mirror.hem', mid: 'adm.mirror.mid' }[k]);
+  $('fitTopGrab').ariaLabel = `${name('top')}: ${shareText(b.oy)}`;
+  $('fitL').ariaLabel = $('fitR').ariaLabel = `${t('adm.mirror.width')}: ${shareText(b.width)}`;
+  $('fitHemGrab').ariaLabel = `${name('hem')}: ${shareText(b.hem)}`;
+  $('fitMidGrab').ariaLabel = `${name('mid')}: ${shareText(b.ox)}`;
+  $('fitTop').dataset.label = name('top');
+  $('fitHem').dataset.label = name('hem');
+  $('mirrorError').textContent = fitBoxProblem(b) ? t('adm.mirror.bad_box') : '';
+}
+const clamp = (v) => Math.min(1, Math.max(0, v));
+// Which number each handle moves, from a pointer's share of the picture (x, y).
+const FIT_MOVE = {
+  fitTopGrab: (b, x, y) => ({ ...b, oy: clamp(y) }),
+  fitHemGrab: (b, x, y) => ({ ...b, hem: clamp(y) }),
+  fitMidGrab: (b, x) => ({ ...b, ox: clamp(x) }),
+  fitL: (b, x) => ({ ...b, width: clamp(2 * Math.abs(b.ox - x)) }),
+  fitR: (b, x) => ({ ...b, width: clamp(2 * Math.abs(x - b.ox)) }),
+};
+for (const id of Object.keys(FIT_MOVE)) {
+  const h = $(id);
+  h.onpointerdown = (e) => {
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    h.focus();
+  };
+  h.onpointermove = (e) => {
+    if (!fit || !h.hasPointerCapture(e.pointerId)) return;
+    const r = $('fitStage').getBoundingClientRect();
+    fit.box = FIT_MOVE[id](fit.box, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    drawFit();
+  };
+  h.onkeydown = (e) => {
+    const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if (!d || !fit) return;
+    e.preventDefault();
+    const b = fit.box, step = e.shiftKey ? 0.05 : 0.005;
+    const at = { fitTopGrab: [b.ox, b.oy], fitHemGrab: [b.ox, b.hem], fitMidGrab: [b.ox, b.oy], fitL: [b.ox - b.width / 2, b.oy], fitR: [b.ox + b.width / 2, b.oy] }[id];
+    fit.box = FIT_MOVE[id](b, at[0] + d[0] * step, at[1] + d[1] * step);
+    drawFit();
+  };
+}
+function openFit(img, box, keep) {
+  const c = $('mirrorCanvas'), k = Math.min(1, MIRROR_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  let made = false;
+  if (!keep) {
+    const d = g.getImageData(0, 0, c.width, c.height);
+    made = whiteToClear(d.data, c.width, c.height);
+    g.putImageData(d, 0, 0);
+    box ??= startBox(d.data, c.width, c.height, editing.category);
+  }
+  $('fitStage').style.setProperty('--ratio', `${c.width} / ${c.height}`);
+  $('mirrorHow').textContent = t(keep ? 'adm.mirror.how' : made ? 'adm.mirror.made' : 'adm.mirror.kept');
+  fit = { box, fresh: !keep };
+  $('mirrorEdit').hidden = false;
+  drawFit();
+  $('fitTopGrab').focus();
+}
+const loadImg = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+$('mirrorFile').onchange = async () => {
+  const file = $('mirrorFile').files[0];
+  $('mirrorError').textContent = '';
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) return void ($('mirrorError').textContent = t('adm.form.image_big'));
+  const url = URL.createObjectURL(file);
+  try {
+    openFit(await loadImg(url), null, false);
+  } catch {
+    $('mirrorError').textContent = t('adm.mirror.unreadable');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+$('mirrorEditBox').onclick = async () => {
+  try { openFit(await loadImg(editing.mirror_url), editing.mirror_box, true); } catch { $('mirrorError').textContent = t('adm.mirror.unreadable'); }
+};
+$('mirrorCancel').onclick = () => showMirror(editing);
+$('mirrorSave').onclick = async () => {
+  if (!fit) return;
+  if (fitBoxProblem(fit.box)) return void ($('mirrorError').textContent = t('adm.mirror.bad_box'));
+  const box = Object.fromEntries(Object.entries(fit.box).map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
+  $('mirrorSave').disabled = true;
+  try {
+    let r;
+    if (fit.fresh) {
+      const blob = await new Promise((ok) => $('mirrorCanvas').toBlob(ok, 'image/png'));
+      if (!blob || blob.size > 2 * 1024 * 1024) throw new Error(t('adm.form.image_big'));
+      r = await call(`/products/${editing.id}/mirror?${qs(box)}`, { method: 'POST', raw: blob, type: 'image/png' });
+    } else r = await call(`/products/${editing.id}/mirror`, { method: 'PATCH', body: { box } });
+    Object.assign(editing, r);
+    showMirror(editing);
+    toast(t('adm.mirror.done'));
+    reloadProducts();
+  } catch (err) {
+    $('mirrorError').textContent = err.message;
+  } finally {
+    $('mirrorSave').disabled = false;
+  }
+};
+$('mirrorRemove').onclick = async () => {
+  try {
+    await call(`/products/${editing.id}/mirror`, { method: 'DELETE' });
+    Object.assign(editing, { mirror_url: null, mirror_box: null });
+    showMirror(editing);
+    reloadProducts();
+  } catch (err) { $('mirrorError').textContent = err.message; }
+};
+
 // true when the product is gone.
 async function remove(p) {
   if (!(await confirmDialog({ title: t('adm.products.delete_title', { name: productName(p) }), text: t('adm.products.delete_text'), ok: t('common.delete'), danger: true }))) return false;

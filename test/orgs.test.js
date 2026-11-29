@@ -12,6 +12,7 @@ import { seed } from '../src/db/seed.js';
 import { createAdmin, createAdminRouter } from '../src/admin/routes.js';
 import { flushDemoRequests } from '../src/notify/telegram.js';
 import { sellGift } from '../src/cart/gift.js';
+import { png as pngOf } from './helpers/png.js';
 import { landingLooks, LANDING_TEMPS } from '../src/landing.js';
 import { requiredCategories } from '../src/recommend/engine.js';
 
@@ -137,6 +138,10 @@ test('org isolation: an owner of org A never reads or changes org B, on every ad
     'PATCH /products/:id': async () => refused(await admin('PATCH', `/products/${B.product.id}`, { price: 1 }, ownerA)),
     'DELETE /products/:id': async () => refused(await admin('DELETE', `/products/${B.product.id}`, undefined, ownerA)),
     'PATCH /products/:id/fit': async () => refused(await admin('PATCH', `/products/${B.product.id}/fit`, { offset: 1 }, ownerA)),
+    // Task 64: org B's product's mirror picture is not org A's to set, move or remove.
+    'POST /products/:id/mirror': async () => refused(await admin('POST', `/products/${B.product.id}/mirror?ox=0.5&oy=0.2&width=0.4&hem=0.8`, undefined, ownerA, { raw: pngOf(4, 4), type: 'image/png' })),
+    'PATCH /products/:id/mirror': async () => refused(await admin('PATCH', `/products/${B.product.id}/mirror`, { box: { ox: 0.5, oy: 0.2, width: 0.4, hem: 0.8 } }, ownerA)),
+    'DELETE /products/:id/mirror': async () => refused(await admin('DELETE', `/products/${B.product.id}/mirror`, undefined, ownerA)),
     'POST /products/import': async () => {
       const r = await admin('POST', `/products/import?store_id=${b1}`, undefined, ownerA, { raw: 'name,category,gender,color,price,temp_min,temp_max,M\nX,top,male,oq,1000,0,30,1\n', type: 'text/csv' });
       assert.equal(r.status, 400);
@@ -650,7 +655,7 @@ test('migration 012: existing stores, owners, managers and invites land in one d
       app.close();
     }
     // Down: back to 011 shape (store-less owners go), and up again.
-    for (let i = 46; i > 12; i--) await m.migrate.down(); // 046 … 013
+    for (let i = 47; i > 12; i--) await m.migrate.down(); // 047 … 013
     await m.migrate.down();
     assert.ok(!('organization_id' in (await m('stores').first())));
     assert.equal(await m('admins').where({ email: 'new.owner@old.uz' }).first(), undefined);

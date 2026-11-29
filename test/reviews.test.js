@@ -340,6 +340,7 @@ test('demo seed: the demo item pages show an average, a fit summary and a shop a
     } finally {
       app.close();
     }
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044

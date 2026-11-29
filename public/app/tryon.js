@@ -3,7 +3,7 @@
 // The photo and the picture live in this dialog's memory only: the picture is a blob: URL (no CSP change), revoked on
 // close; clear() (screen change, "Boshiga", the kiosk idle reset) aborts the request and drops everything.
 import { tryonGarment, tryonItem, tryonOutfitItem } from './flow.js';
-import { loadPose, track, garmentBox } from './pose.js';
+import { loadPose, track, garmentBox, liveArt } from './pose.js';
 import { icon, toast } from '/shared/ui.js';
 import { t, getLang, productName } from '/shared/i18n.js';
 
@@ -203,7 +203,8 @@ export function createTryon({ storeId, kiosk, snapshot }) {
   // mirror falls back to a photo and the AI pictures. Photo, frames and pictures live in this view's memory only and go
   // on close, screen change or the kiosk reset (clear()). addButton(items) → the app's own "Savatga qo'shish".
   const AR_ROLES = ['bottom', 'top', 'outerwear']; // drawing order: trousers under the shirt under the jacket
-  const arItem = (p) => (p?.audience ?? 'adult') === 'adult' && AR_ROLES.includes(p?.category ?? '') && /^\/uploads\/products\/[\w-]+\.(jpg|png|webp|svg)$/.test(p?.image_url ?? '');
+  // Task 64: drawn live only with the product's own cut-out and fit box, or a demo drawing (pose.js liveArt).
+  const arItem = (p) => Boolean(liveArt(p));
   const mirrorRail = (items) => items.filter((p) => arItem(p) || railOf([p]).length);
 
   function mirrorButton(items, addButton) {
@@ -250,11 +251,11 @@ export function createTryon({ storeId, kiosk, snapshot }) {
     const cart = () => (addButton && wornList().length ? [addButton(wornList())] : []);
 
     // --- Live AR
-    // A demo drawing without its background card (the garment alone, so it sits on the body, not on a tile). A real
-    // photo is drawn as it is. shortcut: photos keep their background until shops upload cut-outs.
+    // The product's own cut-out (task 64), else a demo drawing without its background card (the garment alone, so it
+    // sits on the body, not on a tile).
     function artOf(p) {
       const img = new Image();
-      if (!p.image_url.endsWith('.svg')) { img.src = p.image_url; return img; }
+      if (!liveArt(p).demo) { img.src = liveArt(p).url; return img; }
       fetch(p.image_url).then((r) => r.text()).then((svg) => {
         if (open !== o) return;
         const url = URL.createObjectURL(new Blob([svg.replace(/<rect width="400" height="400" fill="url\(#bg\)"\/>/, '')], { type: 'image/svg+xml' }));
@@ -308,7 +309,7 @@ export function createTryon({ storeId, kiosk, snapshot }) {
           canvas.height = video.videoHeight;
           g.clearRect(0, 0, canvas.width, canvas.height);
           for (const p of wornList()) {
-            const box = garmentBox(lm, p.category, canvas.width, canvas.height);
+            const box = garmentBox(lm, p.category, canvas.width, canvas.height, liveArt(p).box);
             const img = pics.get(p.id);
             if (!box || !img?.complete) { smooth.delete(p.category); continue; }
             const prev = smooth.get(p.category);

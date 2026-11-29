@@ -307,6 +307,7 @@ test('migration 046 goes down and up', async () => {
     await seed(m);
     const mall = (await m('malls').first()).id;
     await createAdmin(m, { email: 'mig.desk@smartfit.uz', password: 'pass-12345', mallId: mall, role: 'desk' });
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     assert.equal(await m.schema.hasColumn('order_groups', 'pickup'), false);
     assert.equal(await m.schema.hasColumn('malls', 'desk_on'), false);

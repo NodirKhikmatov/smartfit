@@ -80,15 +80,15 @@ export async function track(video) {
 // { x, y, w, h, ox, oy, angle } — translate to (x, y) (the body's shoulder or hip centre), rotate by angle (that line's
 // tilt), then draw the whole picture w × h with its anchor point (ox, oy, as shares of the picture) at the origin.
 // null when that part of the body isn't in view (or for roles the mirror doesn't draw).
-// shortcut: the anchors are the demo drawings' layout (demo/make-images.js, 400 × 400: tops' shoulders 122–278 at y 90,
-// hem ~320; trousers' waistband 138–262 at y 70, hem 342); real cut-out photos need a per-product fit box.
+// The anchors are the demo drawings' layout (demo/make-images.js, 400 × 400: tops' shoulders 122–278 at y 90, hem ~320;
+// trousers' waistband 138–262 at y 70, hem 342). Task 64: a product's own cut-out brings its own box of the same shape.
 export const GARMENT_ART = {
   top: { ox: 0.5, oy: 0.225, width: 0.39, hem: 0.8 },
   outerwear: { ox: 0.5, oy: 0.225, width: 0.39, hem: 0.8 },
   bottom: { ox: 0.5, oy: 0.175, width: 0.31, hem: 0.855 },
 };
-export function garmentBox(lm, role, w, h) {
-  const art = GARMENT_ART[role];
+export function garmentBox(lm, role, w, h, own = null) {
+  const art = GARMENT_ART[role] && (own ?? GARMENT_ART[role]);
   if (!lm || !art) return null;
   const P = (i) => ({ x: lm[i].x * w, y: lm[i].y * h, v: lm[i].visibility ?? 1 });
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -118,4 +118,26 @@ export function garmentBox(lm, role, w, h) {
     angle = tilt(s1, s2);
   }
   return { x: to.x, y: to.y, w: across / art.width, h: down / (art.hem - art.oy), ox: art.ox, oy: art.oy, angle };
+}
+
+// Task 64: a product's fit box { ox, oy, width, hem }, as shares (0–1) of its cut-out picture: the centre, the shoulder
+// (trousers: waist) line, that line's width around the centre, and the hem. → null when usable, else what is wrong.
+// The line must lie inside the picture, above the hem, and not be a sliver (≥ 5 % wide, ≥ 10 % above the hem).
+export const FIT_KEYS = ['ox', 'oy', 'width', 'hem'];
+export function fitBoxProblem(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some((k) => !FIT_KEYS.includes(k))) return 'shape';
+  if (!FIT_KEYS.every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]) && b[k] >= 0 && b[k] <= 1)) return 'range';
+  if (b.hem - b.oy < 0.1) return 'order'; // the shoulder (waist) line above the hem
+  if (b.width < 0.05 || b.ox - b.width / 2 < 0 || b.ox + b.width / 2 > 1) return 'centre'; // the line, centred, inside the picture
+  return null;
+}
+
+// Task 64: what the live mirror draws for an item: its own cut-out and box, else a demo drawing (with GARMENT_ART's box),
+// else nothing (a plain photo's background would cover the body; it can still go to the AI picture).
+// → { url, box, demo } or null. Adults' tops, outerwear and trousers only.
+const OWN = /^\/uploads\/products\/[\w-]+\.png$/, DEMO = /^\/uploads\/products\/[\w-]+\.svg$/;
+export function liveArt(p) {
+  if ((p?.audience ?? 'adult') !== 'adult' || !GARMENT_ART[p?.category]) return null;
+  if (OWN.test(p.mirror?.url ?? '') && !fitBoxProblem(p.mirror.box)) return { url: p.mirror.url, box: p.mirror.box, demo: false };
+  return DEMO.test(p.image_url ?? '') ? { url: p.image_url, box: GARMENT_ART[p.category], demo: true } : null;
 }

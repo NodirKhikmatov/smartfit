@@ -36,6 +36,8 @@ import { cashRoutes, PAID_WITH } from './cash.js';
 import { profitRoutes } from './profit.js';
 import { giftRoutes } from './gifts.js';
 import { deskRoutes } from './desk.js';
+import { imageSize } from './malls.js';
+import { fitBoxProblem, FIT_KEYS, GARMENT_ART } from '../../public/app/pose.js';
 import { payWithGift, giftShare, returnGift } from '../cart/gift.js';
 
 export const CATEGORIES = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
@@ -73,6 +75,9 @@ export const int = (v, min, max, label) => {
   if (!Number.isInteger(v) || v < min || v > max) throw fail(400, 'err.invalid', { field: label });
   return v;
 };
+
+// Task 64: a stored fit box (JSON text in SQLite and in Postgres text) → the object, or null.
+export const parseBox = (v) => (v == null ? null : typeof v === 'string' ? JSON.parse(v) : v);
 
 // SKU / barcode: letters, digits and . _ - / (no spaces), not starting with a symbol (also keeps CSV formulas out).
 export const SKU = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,39}$/;
@@ -334,7 +339,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
         .filter((s) => s.product_id === p.id)
         .sort((a, b) => sizes.indexOf(a.size) - sizes.indexOf(b.size))
         .map(({ size, quantity, reserved }) => ({ size, quantity, reserved }));
-      return { ...p, waterproof: Boolean(p.waterproof), details: p.details ? JSON.parse(p.details) : [], low_stock_threshold: low[p.store_id], stock, fit: fits.get(p.id) };
+      return { ...p, waterproof: Boolean(p.waterproof), details: p.details ? JSON.parse(p.details) : [], mirror_box: parseBox(p.mirror_box), low_stock_threshold: low[p.store_id], stock, fit: fits.get(p.id) }; // task 64: the mirror box
     });
   }
 
@@ -466,7 +471,9 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const stock = validStock(body.stock, sizesOf(product));
     await skuFree(trx, existing.store_id, product.sku, existing.id);
     const before = await snapProduct(trx, existing.id);
-    await trx('products').where({ id: existing.id }).update({ ...product, updated_at: trx.fn.now() });
+    // Task 64: a cut-out's box is a shoulder line or a waist line; moving between trousers and the rest drops it.
+    const dropMirror = existing.mirror_url && (existing.category === 'bottom') !== (product.category === 'bottom');
+    await trx('products').where({ id: existing.id }).update({ ...product, ...(dropMirror && { mirror_url: null, mirror_box: null }), updated_at: trx.fn.now() });
     await applyStock(trx, existing.id, stock, admin, reason);
     const d = diff(before, await snapProduct(trx, existing.id));
     if (d) await audit(trx, admin, { action: 'product.update', storeId: existing.store_id, entityId: existing.id, label: product.name, ...d });
@@ -482,6 +489,8 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const existing = await findProduct(req);
     await db.transaction((trx) => updateProduct(trx, existing, req.body ?? {}, req.admin));
     const [p] = await withStock([await db('products').where({ id: existing.id }).first()]);
+    // shortcut: only this route deletes a dropped cut-out's file; a CSV re-import that changes the role leaves it on disk.
+    if (existing.mirror_url && !p.mirror_url) await removeImage(existing.mirror_url);
     res.json(p);
   });
 
@@ -494,6 +503,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
       await trx('products').where({ id: p.id }).del();
     });
     await removeImage(p.image_url);
+    await removeImage(p.mirror_url); // task 64
     res.status(204).end();
   });
 
@@ -603,6 +613,57 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const image_url = `/uploads/products/${file}`;
     await setImage(req, p, image_url);
     res.json({ image_url });
+  });
+
+  // Task 64: "Ko'zgu uchun rasm" — the product's own cut-out for the live mirror and its fit box. Raw body: a PNG with an
+  // alpha channel (the admin page re-encodes every picture through a canvas, which also drops anything hidden in the
+  // file), ≤ 2 MB, ≤ MIRROR_PX a side; type from the magic bytes. ?ox&oy&width&hem = the box (fitBoxProblem).
+  // Only for the roles the mirror draws (tops, outerwear, trousers).
+  const MIRROR_PX = 2048;
+  const boxOf = (src) => {
+    const box = Object.fromEntries(FIT_KEYS.map((k) => [k, typeof src?.[k] === 'string' && src[k].trim() !== '' ? Number(src[k]) : src?.[k]]));
+    if (fitBoxProblem(box)) throw fail(400, 'err.invalid', { field: 'field.mirror_box' });
+    return box;
+  };
+  const mirrorRole = (p) => {
+    if (!GARMENT_ART[p.category] || p.audience !== 'adult') throw fail(409, 'err.mirror_role');
+  };
+  async function setMirror(req, p, mirror_url, box) {
+    await db.transaction(async (trx) => {
+      await trx('products').where({ id: p.id }).update({ mirror_url, mirror_box: box ? JSON.stringify(box) : null, updated_at: trx.fn.now() });
+      await audit(trx, req.admin, { action: mirror_url ? 'product.mirror' : 'product.mirror_delete', storeId: p.store_id, entityId: p.id, label: p.name,
+        before: { mirror_url: p.mirror_url ?? null }, after: { mirror_url, box } });
+    });
+    if (p.mirror_url !== mirror_url) await removeImage(p.mirror_url);
+  }
+  r.post('/products/:id/mirror', express.raw({ type: () => true, limit: '2mb' }), async (req, res) => {
+    const p = await findProduct(req);
+    mirrorRole(p);
+    const box = boxOf(req.query);
+    const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const size = imageExt(buf) === 'png' && imageSize(buf, 'png');
+    if (!size?.w || !size?.h || ![4, 6].includes(buf[25])) throw fail(400, 'err.mirror_type'); // colour type 4/6 = with an alpha channel
+    if (size.w > MIRROR_PX || size.h > MIRROR_PX) throw fail(400, 'err.plan_big', { max: MIRROR_PX });
+    const file = `m${p.id}-${randomBytes(8).toString('hex')}.png`;
+    await mkdir(imageDir, { recursive: true });
+    await writeFile(path.join(imageDir, file), buf);
+    const mirror_url = `/uploads/products/${file}`;
+    await setMirror(req, p, mirror_url, box);
+    res.json({ mirror_url, mirror_box: box });
+  });
+  // { box } — a new fit box for the cut-out already saved.
+  r.patch('/products/:id/mirror', async (req, res) => {
+    const p = await findProduct(req);
+    mirrorRole(p);
+    if (!p.mirror_url) throw fail(409, 'err.mirror_none');
+    const box = boxOf(req.body?.box);
+    await setMirror(req, p, p.mirror_url, box);
+    res.json({ mirror_url: p.mirror_url, mirror_box: box });
+  });
+  r.delete('/products/:id/mirror', async (req, res) => {
+    const p = await findProduct(req);
+    if (p.mirror_url) await setMirror(req, p, null, null);
+    res.status(204).end();
   });
 
   r.delete('/products/:id/image', async (req, res) => {

@@ -316,6 +316,7 @@ test('migration 042: down drops the transfer tables and the reason, up brings th
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044

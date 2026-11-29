@@ -291,6 +291,7 @@ test('migration 028 down and up', async () => {
     await m.migrate.latest();
     await seed(m);
     assert.ok('group_number' in (await m('orders').columnInfo()));
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044

@@ -554,6 +554,18 @@ nothing of which has been received yet, can be cancelled; a sent one's units go 
 the product's cost at sending, and the receiving product's cost becomes the weighted average (as at receiving); a cancel
 averages it back the same way. Every step writes stock movements ("Ko'chirish № n: A → B" in the product's history).
 
+## Product photos in the live mirror (task 64)
+
+The kiosk's live mirror ("AI ko'zgu", tasks 60–61) draws a garment on the customer's body only from a picture without
+a background. In Admin → a product (adults' tops, outerwear, trousers) → "Ko'zgu uchun rasm": pick a PNG with a
+transparent background, or a JPG/PNG on a white background — the page removes the white joined to the picture's edges
+(white inside the garment stays) and shows the result on a checkerboard. Then drag the shoulder line (trousers: the
+waist), its two ends, the hem and the centre onto the garment (arrow keys move the focused line) and save. The page
+re-encodes the picture as PNG through a canvas; the server takes only a PNG with an alpha channel, ≤ 2 MB and 2048 px a
+side, plus a valid box. Products without their own cut-out use the demo drawings' box when they have a demo drawing;
+others are offered for the AI picture only, not drawn live. Moving a product between trousers and the other roles drops
+its cut-out (its line means something else).
+
 ## Gift cards (task 62)
 
 Admin → Sozlamalar → "Sovg'a kartalari" (owner or manager; Pro and Biznes plans): turn selling on, the amounts the

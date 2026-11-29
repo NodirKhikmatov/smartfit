@@ -310,6 +310,7 @@ test('migration 040: down drops the seller and commission columns, up brings the
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044

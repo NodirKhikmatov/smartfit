@@ -312,6 +312,7 @@ test('migration 037: down drops the stock tables, up brings them back', async ()
   try {
     await m.migrate.latest();
     assert.ok(await m.schema.hasTable('stock_movements'));
+    await m.migrate.down(); // 047
     await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044
