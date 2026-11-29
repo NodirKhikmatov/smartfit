@@ -800,7 +800,7 @@ function diffView(d) {
 initLang();
 document.title = `${t('staff.title')} · Smart Fit`;
 const switches = [langSwitch(() => relabel(), { short: true }), langSwitch(() => relabel())];
-const relabel = () => { document.title = `${t('staff.title')} · Smart Fit`; switches.forEach((s) => s.sync()); render(); renderStock(); if (tab === 'sales') loadSales(); if (deskData) renderDesk(); };
+const relabel = () => { document.title = `${t('staff.title')} · Smart Fit`; switches.forEach((s) => s.sync()); render(); renderStock(); if (tab === 'sales') loadSales(); if (tab === 'gift') loadGift(); if (deskData) renderDesk(); }; // task 67: the gift tab's amounts and validity too
 $('lang').replaceChildren(switches[0]);
 $('loginLang').replaceChildren(switches[1]);
 navigator.serviceWorker?.register('/staff/sw.js', { scope: '/staff/' }).catch(() => {}); // installable + offline shell; never a blocker
@@ -850,7 +850,7 @@ function deskCard(g) {
         el('span', { className: `badge ${p.state === 'desk' ? 'ok' : p.state === 'cancelled' ? 'danger' : 'warn'}`, textContent: t(DESK_PART[p.state]) })),
       placeOf(p.store) && el('span', { className: 'muted', textContent: placeOf(p.store) }),
       el('span', { className: 'muted', textContent: p.items.map((i) => `${productName(i)} ${sizeText(i.size)}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join(', ') }),
-      p.state === 'sent' && !g.back && deskAct(`r${p.id}`, t('staff.desk.receive'), async () => { await call(`/desk/parts/${p.id}/receive`, { method: 'POST' }); toast(t('staff.desk.received', { store: p.store.name, n: g.number })); })))),
+      p.state === 'sent' && !g.back && deskAct(`r${p.id}`, t('staff.desk.receive'), async () => { await call(`/desk/parts/${p.id}/receive`, { method: 'POST' }); toast(t('staff.desk.received', { store: p.store.name, n: p.number })); })))),
     g.ready && !g.back && el('div', { className: 'actions' }, deskAct(`h${g.id}`, t('staff.desk.hand'), () => openHandover(g))));
 }
 function deskAct(key, label, run) {

@@ -307,7 +307,7 @@ test('admin and staff pages ship the transfer screens with no inline code', () =
   assert.match(adminHtml, /data-page="transfers"/);
   assert.match(adminJs, /\/transfers\/products/);
   assert.match(staffJs, /\/transfers\/scans/);
-  assert.match(sw, /const CACHE = 'sf-staff-v6'/);
+  assert.match(sw, /const CACHE = 'sf-staff-v7'/);
   for (const html of [adminHtml, read('public/staff/index.html')]) assert.doesNotMatch(html, /<script(?![^>]*src=)|style=/);
   assert.doesNotMatch(staffJs, /innerHTML/);
 });

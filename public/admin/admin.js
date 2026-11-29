@@ -161,7 +161,7 @@ const PLAN_NAME = { start: 'adm.plan.n_start', pro: 'adm.plan.n_pro', biznes: 'a
 const PLAN_STATE = { active: 'adm.plan.s_active', trial: 'adm.plan.s_trial', paid: 'adm.plan.s_paid', grace: 'adm.plan.s_grace', readonly: 'adm.plan.s_readonly' };
 const STATE_TONE = { active: 'ok', paid: 'ok', trial: 'accent', grace: 'warn', readonly: 'off' };
 const LIMIT_NAME = { stores: 'adm.plan.l_stores', products: 'adm.plan.l_products', kiosks: 'adm.plan.l_kiosks', team: 'adm.plan.l_team', campaigns: 'adm.plan.l_campaigns' };
-const FEATURE_NAME = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers' };
+const FEATURE_NAME = { stylist: 'adm.plan.f_stylist', instalments: 'adm.plan.f_instalments', points: 'adm.plan.f_points', tryon: 'adm.plan.f_tryon', offers: 'adm.plan.f_offers', gifts: 'adm.plan.f_gifts' }; // task 67: gifts (task 62) was missing, so the Tarif page stopped drawing
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1); // the limit names are written to sit inside the error sentence
 const stateBadge = (state) => el('span', { className: `badge ${STATE_TONE[state]}`, textContent: t(PLAN_STATE[state]) });
 function planBanner() {

@@ -70,7 +70,7 @@ fetch('/landing/looks.json').then((r) => r.json()).then((data) => {
 
 // ---------- Plans: limits and features as the server enforces them. No price in src/plans.js → "ask".
 let plans = null;
-const LIMIT = { stores: 'land.plans.stores', products: 'land.plans.products', kiosks: 'land.plans.kiosks', team: 'land.plans.team' };
+const LIMIT = { stores: 'land.plans.stores', products: 'land.plans.products', kiosks: 'land.plans.kiosks', team: 'land.plans.team', campaigns: 'land.plans.campaigns' }; // task 67: + Telegram campaigns a month
 function drawPlans() {
   if (!plans) return;
   const name = (p) => t(`adm.plan.n_${p}`);

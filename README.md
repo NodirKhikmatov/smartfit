@@ -66,6 +66,8 @@ What phase 3 (tasks 23–28, features seen in similar products) added:
 - **Gift cards (62):** a shop's own "sovg'a kartasi", sold at the till, paid with at checkout or the till (see below).
 - **Mall pickup desk (63):** one place in a mall to collect every shop's part of a mall order (see below).
 - **Telegram messages (65):** a shop's message to customers who said yes to news (see below).
+- **Own photos in the live mirror (64):** a shop's cut-out of a garment, drawn on the customer in the kiosk's live mirror (see below).
+- **Exports for the accountant (66):** orders, order lines and a daily summary for a period, as CSV for Excel (see below).
 
 Stack: Node.js 22 + Express 5, Knex with PostgreSQL in production (SQLite file in development), vanilla JS frontend,
 Caddy for HTTPS.
@@ -77,12 +79,20 @@ nvm use                      # Node 22 (.nvmrc)
 npm install
 npm run vendor               # pose model for size-from-photo (9 MB, Google's MediaPipe URL, sha256-checked)
 cp .env.example .env         # every variable is optional in development
-npm run seed                 # demo data: 2 stores × ~75 items + 11 children's items each, with demo images (wipes the DB!)
+npm run seed                 # demo data (wipes the DB!): 2 stores × ~75 items + 11 children's items each, demo images, and phase 9 demo rows
 npm run admin:create -- boss@example.uz   # super-admin; asks for the password
 npm start                    # http://localhost:3000/kiosk?store=1  and  /admin
 ```
 
 Without `DATABASE_URL` the app uses the SQLite file `SQLITE_FILE` (default `./smartfit.db`). Migrations run on every start.
+
+`npm run seed` also adds (task 67) a few demo rows for the phase 9 features in the first demo shop: gift cards on with
+two cards sold (their codes are printed once, at the end of the seed: demo only), the 500 000 card spent on most of an order,
+the demo mall's pickup desk on (floor 1, by the escalator), the shop's own mirror cut-outs for three items (Qishki
+puxovik, Issiq sviter, Isitilgan jinsi; `demo/images/mirror/*.png`) and one Telegram campaign shown as already sent
+(made-up numbers, no bot involved) with one order bought through it. The seed wipes every admin: create the logins
+again afterwards (`admin:create` for super and shop owners; a mall admin and desk staff are invited from the admin
+pages, or made with `createAdmin` in a one-off script for a local demo).
 
 Tests: `npm test` (SQLite in memory). To run the same suite against PostgreSQL, point `TEST_DATABASE_URL` at a
 throwaway database (each test file creates its own schema there and leaves it behind):
@@ -612,6 +622,26 @@ within the mall's days (counted from the first bag received): each shop is told 
 shows again in its staff app) to take its part back; it is then an ordinary pickup at that shop. A sweep in the server
 runs every minute for "ready" and "take back".
 
+## Exports for the accountant (task 66)
+
+Admin → "Hisobot eksporti" (owner, manager, super; a manager only their store; the header store picker narrows it):
+a period of Tashkent days (up to 366, default this month so far), the separator (`;`, which Excel wants in Uzbek and
+Russian locales, or `,`) and one of three files. All three take the orders **paid** in the period, like the profit
+report and the day closing; a paid order cancelled later is listed with its status and counts 0.
+- **Buyurtmalar:** one row per order: number, paid at, store, where it came from (mall order, reservation from another
+  store, Telegram campaign, recommendation, shop), status, phone (a manager sees it masked), subtotal, discounts by kind
+  (bundle, promo, points, gift card), delivery, total, payment method, seller, returned so far and the net goods sum.
+- **Buyurtma qatorlari:** one row per item: SKU, size, quantity, price, discount share, points and gift card part,
+  returned units and sum, net goods, unit cost (blank if unknown), seller.
+- **Kunlik hisobot:** per store and day: orders, items, money by payment method, gift card paid, refunds, back on gift
+  cards, delivery kept, net goods, gift cards sold, the cash expected and the cash counted at that day's closing.
+
+The net goods sum of the orders file and of the lines file equals the profit report's revenue for the same days; the
+daily summary counts a refund on the day it happens, so it matches them when the period's returns fall inside it. Files
+are UTF-8 with a BOM, numbers are plain integers in so'm, times `YYYY-MM-DD HH:MM` Tashkent, headers in the admin's
+language, text cells guarded against Excel formulas. Big periods are written out as they are read. `RATE_EXPORT_PER_MIN`
+limits downloads per IP; each download is in the audit log.
+
 ## Launch checklist
 
 Everything below was left manual or pending while building (see the Notes in `TASKS.md`). Tick them before and during
@@ -674,6 +704,20 @@ the 2-week pilot.
       change the status in admin → the message arrives.
 - [ ] Back-in-stock (task 31) with the live bot and `PUBLIC_URL` set: sold-out size on the phone → "Kelganda xabar
       bering" → Start + share the contact → raise the stock in admin → one message arrives, its link opens the item page.
+
+**Phase 9 features (tasks 62–66)**
+- [ ] Gift cards: print a card on the real printer, scan its QR with a real phone (balance page), pay part of an order
+      with it at the till and on a phone; check the day closing's card lines with the cashier.
+- [ ] Pickup desk: a real mall order to the desk; scan the order page's QR with the desk's Android phone camera over
+      HTTPS (iPhone Safari has no `BarcodeDetector`: the desk types the code there); the take-back message reaches a
+      shop's real staff chat.
+- [ ] Live mirror with a shop's own cut-out: on the real kiosk camera with real people (the test run used only the
+      demo cut-outs; see task 67's Notes for what was and wasn't run).
+- [ ] Telegram campaigns with the live bot and `PUBLIC_URL` set: send to a test group of real customers who said yes,
+      check both languages, the picture, the link button, "Xabarlar kerak emas", and Telegram's limits on a bigger list.
+      Never set `TELEGRAM_API_BASE` in production.
+- [ ] Exports: open all three files in the accountant's own Excel (Uzbek and Russian Windows locales) and agree the
+      columns with them; check a month's summary against the closed days.
 
 **Store process**
 - [ ] Return and exchange terms written and shown to delivery customers (risk: wrong size delivered).

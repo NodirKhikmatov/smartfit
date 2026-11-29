@@ -6,7 +6,8 @@ import { testDb } from './helpers/db.js';
 import { createApp } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 import { createAdmin, createAdminRouter, READONLY_ROUTES, dayKey } from '../src/admin/routes.js';
-import { planState, addDays, PLANS, closedOrgs } from '../src/plans.js';
+import { planState, addDays, PLANS, closedOrgs, FEATURES, LIMITS } from '../src/plans.js';
+import { readFileSync } from 'node:fs';
 import { pointsConfig } from '../src/cart/points.js';
 import { DICT } from '../public/shared/i18n.js';
 import { PUBLIC_ACCOUNT } from './helpers/account.js';
@@ -438,4 +439,12 @@ test('products CSV: the export re-imports as is (same ids, no change)', async ()
   assert.deepEqual([r.status, r.body.created, r.body.updated], [200, 0, n], JSON.stringify(r.body).slice(0, 300));
   assert.deepEqual(await db('products').where({ store_id: tashkent }).orderBy('id').select(cols), before);
   assert.deepEqual(await db('product_stock').whereIn('product_id', before.map((p) => p.id)).orderBy('id').select('product_id', 'size', 'quantity'), stock);
+});
+
+// Task 67: the admin Tarif page names every limit and feature the server reports (gifts was missing and broke the page).
+test('the admin Tarif page has a name for every plan limit and feature', () => {
+  const src = readFileSync(new URL('../public/admin/admin.js', import.meta.url), 'utf8');
+  const keys = (name) => [...src.match(new RegExp(`const ${name} = \\{([^}]*)\\}`))[1].matchAll(/(\w+): '([\w.]+)'/g)].map(([, k, v]) => (assert.ok(v in DICT.uz, v), k)).sort();
+  assert.deepEqual(keys('LIMIT_NAME'), [...LIMITS].sort());
+  assert.deepEqual(keys('FEATURE_NAME'), [...FEATURES].sort());
 });

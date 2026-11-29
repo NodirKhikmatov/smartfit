@@ -180,7 +180,11 @@ export function stockFor(item, size, storeIdx, sizeCount) {
 const imageName = (storeIdx, sku) => `demo-s${storeIdx + 1}-${sku.toLowerCase()}.svg`;
 
 // Children before parents (SQLite deletes row by row, with foreign keys on).
-const WIPE = ['mall_spots', 'mall_floors', 'offer_stats', 'offers', 'fitting_requests', 'payment_transactions', 'product_reviews', 'order_items', 'orders', 'recommendation_logs', 'cart_items', 'carts', 'product_stock', 'products', 'categories', 'admins', 'stores', 'organizations', 'malls'];
+// Task 67: also the phase 9 demo rows (seedPhase9), so a second `npm run seed` starts clean, and the mall orders (task 38):
+// left behind, they kept number 1 while the new mall's counter restarted at 0, so the first mall checkout failed. Children
+// before parents (SQLite FKs).
+const WIPE = ['mall_spots', 'mall_floors', 'offer_stats', 'offers', 'fitting_requests', 'payment_transactions', 'product_reviews', 'order_returns', 'gift_card_moves', 'cash_closings',
+  'order_items', 'orders', 'order_groups', 'recommendation_logs', 'cart_items', 'carts', 'gift_cards', 'campaign_recipients', 'campaigns', 'product_stock', 'products', 'categories', 'admins', 'stores', 'organizations', 'malls'];
 
 // uploadDir: where /uploads is served from. Without it (tests) image_url is still set, but no file is copied.
 export async function seed(db, { uploadDir } = {}) {
@@ -196,8 +200,10 @@ export async function seed(db, { uploadDir } = {}) {
   }
   await db.transaction(async (trx) => {
     // Ids restart at 1, so a reseed gives stores 1 and 2 again and printed QR codes (/kiosk?store=1) keep working.
-    if (trx.client.config.client === 'pg') await trx.raw(`truncate ${WIPE.map(() => '??').join(', ')} restart identity cascade`, WIPE);
-    else for (const t of WIPE) await trx(t).truncate(); // knex's SQLite truncate also clears the table's sqlite_sequence row
+    const wipe = [];
+    for (const t of WIPE) if (await trx.schema.hasTable(t)) wipe.push(t); // migration tests seed older schemas too
+    if (trx.client.config.client === 'pg') await trx.raw(`truncate ${wipe.map(() => '??').join(', ')} restart identity cascade`, wipe);
+    else for (const t of wipe) await trx(t).truncate(); // knex's SQLite truncate also clears the table's sqlite_sequence row
     // One demo organisation per store (task 22), so the two demo brands are isolated from each other like real tenants.
     // The landing page's demo links open /kiosk?store=1.
     const [{ id: mallId }] = await trx('malls').insert(DEMO_MALL).returning('id');
@@ -292,6 +298,70 @@ export async function seedDemoReviews(db) {
   }
 }
 
+// Task 67: the phase 9 features with something to show (only `npm run seed`, like the reviews): gift cards on for the
+// first demo shop with two cards sold (one spent on most of an order), the demo mall's pickup desk (its login is made
+// with the other demo logins, its password lives in .env), the shop's own mirror cut-outs for three products (the demo
+// drawings without their card, as transparent PNGs, with the drawings' own fit boxes) and one campaign already sent.
+// The campaign's numbers are made up (no bot ran): no real chat ids, one order bought through its link.
+export const MIRROR_DEMO = ['SF-OW-01', 'SF-TP-01', 'SF-BT-01'];
+export async function seedPhase9(db, { uploadDir } = {}) {
+  const { insertOrder, storeOf, markPaid } = await import('../cart/cart.js');
+  const { sellGift, payWithGift, showCode } = await import('../cart/gift.js');
+  const { GARMENT_ART } = await import('../../public/app/pose.js');
+  const { randomBytes } = await import('node:crypto');
+  const s1 = await db('stores').orderBy('id').first('id', 'organization_id', 'mall_id');
+  const store = await storeOf(db, s1.id);
+  const now = Date.now(), DAY = 86_400_000;
+  // Gift cards: two sold yesterday (cash 200 000, card 500 000); the second pays most of an order today (the rest in cash).
+  await db('organizations').where({ id: s1.organization_id }).update({ gift_on: true });
+  const codes = [];
+  for (const [amount, paidWith] of [[200000, 'cash'], [500000, 'card']]) {
+    const { code } = await db.transaction((trx) => sellGift(trx, { orgId: s1.organization_id, storeId: s1.id, amount, paidWith, adminId: null, months: 12, now: now - DAY }));
+    codes.push(code);
+  }
+  const adult = (category, n = 0) => db('products').where({ store_id: s1.id, category, audience: 'adult' }).orderBy('id').offset(n).first('id', 'price', 'discount_price', 'sku', 'category');
+  const sizeOf = async (q, p) => (await q('product_stock').where({ product_id: p.id }).where('quantity', '>', 3).orderBy('size').first('size')).size;
+  async function sale(lines, opts, after) {
+    const id = await db.transaction(async (trx) => {
+      const ls = [];
+      for (const p of lines) {
+        const size = await sizeOf(trx, p);
+        await trx('product_stock').where({ product_id: p.id, size }).increment('reserved', 1);
+        ls.push({ product_id: p.id, size, quantity: 1, unit_price: p.discount_price ?? p.price });
+      }
+      return insertOrder(trx, store, { customer_name: 'Demo xaridor', phone: '+998900000000', fulfillment: 'pickup', address: null, lat: null, lon: null }, ls,
+        { notifyToken: randomBytes(16).toString('hex'), ...opts });
+    });
+    if (after) await db.transaction(async (trx) => after(trx, await trx('orders').where({ id }).first()));
+    return id;
+  }
+  const giftOrder = await sale([await adult('outerwear', 2)], {}, (trx, o) => payWithGift(trx, o, codes[1], null));
+  await markPaid(db, giftOrder, now, null, 'cash');
+  // The pickup desk: on, by the escalator on floor 1 (next to the mall's spot), bags kept 3 days.
+  const floor = await db('mall_floors').where({ mall_id: s1.mall_id }).orderBy('id').first('id');
+  await db('malls').where({ id: s1.mall_id }).update({ desk_on: true, desk_name: "Buyurtmalarni olish joyi", desk_floor_id: floor.id, desk_x: 6200, desk_y: 7500, desk_days: 3 });
+  // Mirror cut-outs: the PNGs are the demo drawings without their background card, so the drawings' boxes fit them.
+  if (uploadDir) await mkdir(path.join(uploadDir, 'products'), { recursive: true });
+  for (const sku of MIRROR_DEMO) {
+    const p = await db('products').where({ store_id: s1.id, sku }).first('id', 'category');
+    const name = `mirror-s1-${sku.toLowerCase()}.png`;
+    if (uploadDir) await copyFile(path.join(IMAGE_DIR, 'mirror', `${sku}.png`), path.join(uploadDir, 'products', name));
+    await db('products').where({ id: p.id }).update({ mirror_url: `/uploads/products/${name}`, mirror_box: JSON.stringify(GARMENT_ART[p.category]) });
+  }
+  // One campaign, sent two days ago to 12 made-up customers: 10 sent, 1 failed, 1 skipped, 1 said no; one order.
+  const queued = now - 2 * DAY;
+  const [{ id: campaignId }] = await db('campaigns').insert({ organization_id: s1.organization_id, store_id: null, created_by: null,
+    text_uz: "Qishki kolleksiya keldi! Kurtka va paltolar do'konda, kiyib ko'ring.", text_ru: 'Пришла зимняя коллекция! Куртки и пальто уже в магазине, примерьте.',
+    button: 'catalog', button_store_id: s1.id, segment: JSON.stringify({ kind: 'all' }), status: 'done', token: randomBytes(16).toString('hex'),
+    total: 12, queued_at: new Date(queued).toISOString(), finished_at: new Date(queued + 60_000).toISOString(), created_at: new Date(queued).toISOString() }).returning('id');
+  await db('campaign_recipients').insert(Array.from({ length: 12 }, (_, i) => ({ campaign_id: campaignId, profile_id: 900001 + i, chat_id: 100000001 + i, lang: i % 3 ? 'uz' : 'ru',
+    state: i < 10 ? 'sent' : i === 10 ? 'failed' : 'skipped', attempts: i < 11 ? 1 : 0, sent_at: i < 10 ? new Date(queued + i * 1000).toISOString() : null,
+    opted_out_at: i === 3 ? new Date(queued + 3_600_000).toISOString() : null })));
+  const campaignOrder = await sale([await adult('outerwear', 4), await adult('top', 1)], { campaignId });
+  await markPaid(db, campaignOrder, now - DAY, null, 'card');
+  return { giftCodes: codes.map(showCode) };
+}
+
 // Not top-level await: seedDemoReviews imports cart.js, which imports this file back, and a module that awaits its own cycle never finishes.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) (async () => {
   await import('../config.js');
@@ -301,6 +371,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await db.migrate.latest();
     await seed(db, { uploadDir: process.env.UPLOAD_DIR || 'uploads' });
     await seedDemoReviews(db);
+    const { giftCodes } = await seedPhase9(db, { uploadDir: process.env.UPLOAD_DIR || 'uploads' });
+    console.log(`Demo sovg'a kartalari (faqat demo): ${giftCodes.join(', ')}`);
     const [{ n }] = await db('products').count({ n: '*' });
     console.log(`Seed: ${STORES.length} do'kon, ${n} kiyim, rasmlar bilan`);
   } finally {

@@ -4,7 +4,8 @@ import { testDb } from './helpers/db.js';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { seed, CATALOGUE, KIDS_CATALOGUE, IMAGE_DIR } from '../src/db/seed.js';
+import { seed, seedDemoReviews, seedPhase9, MIRROR_DEMO, CATALOGUE, KIDS_CATALOGUE, IMAGE_DIR } from '../src/db/seed.js';
+import { liveArt } from '../public/app/pose.js';
 import { createApp } from '../src/app.js';
 
 const db = testDb();
@@ -152,4 +153,41 @@ test('seed is repeatable', async () => {
   const [{ n }] = await db('products').count({ n: '*' });
   assert.equal(Number(n), inStore('T').length + inStore('S').length);
   assert.equal((await db('stores')).length, 2);
+});
+
+// Task 67: what `npm run seed` adds for phase 9, and that the next seed wipes it.
+test('demo seed: gift cards, the pickup desk, mirror cut-outs and a sent campaign; a reseed starts clean', async () => {
+  const uploadDir = await mkdtemp(path.join(tmpdir(), 'smartfit-seed9-'));
+  try {
+    await seed(db, { uploadDir });
+    await seedDemoReviews(db);
+    const { giftCodes } = await seedPhase9(db, { uploadDir });
+    const s1 = await db('stores').orderBy('id').first();
+    assert.equal(Boolean((await db('organizations').where({ id: s1.organization_id }).first()).gift_on), true);
+    assert.match(giftCodes.join(' '), /^(\w{4}-){3}\w{4} (\w{4}-){3}\w{4}$/);
+    const cards = await db('gift_cards').orderBy('id');
+    const spent = await db('orders').where('gift_paid', '>', 0).first();
+    assert.deepEqual(cards.map((c) => [c.amount, c.balance, c.paid_with]), [[200000, 200000, 'cash'], [500000, 500000 - spent.gift_paid, 'card']]);
+    assert.equal(spent.payment_status, 'paid');
+    const mall = await db('malls').first();
+    assert.ok(mall.desk_on && mall.desk_floor_id && (await db('mall_floors').where({ id: mall.desk_floor_id, mall_id: mall.id }).first()));
+    for (const sku of MIRROR_DEMO) {
+      const p = await db('products').where({ store_id: s1.id, sku }).first();
+      const art = liveArt({ ...p, mirror: { url: p.mirror_url, box: JSON.parse(p.mirror_box) } });
+      assert.deepEqual([art?.demo, art?.url], [false, p.mirror_url], sku);
+      const png = await readFile(path.join(uploadDir, 'products', path.basename(p.mirror_url)));
+      assert.equal(png.subarray(1, 4).toString(), 'PNG');
+      assert.ok([4, 6].includes(png[25]), `${sku}: a PNG with an alpha channel`);
+    }
+    const c = await db('campaigns').first();
+    assert.deepEqual([c.status, c.total, c.organization_id], ['done', 12, s1.organization_id]);
+    const states = Object.fromEntries((await db('campaign_recipients').groupBy('state').select('state').count({ n: '*' })).map((r) => [r.state, Number(r.n)]));
+    assert.deepEqual(states, { sent: 10, failed: 1, skipped: 1 });
+    assert.equal((await db('orders').where({ campaign_id: c.id, payment_status: 'paid' })).length, 1);
+    await db('order_groups').insert({ mall_id: mall.id, number: 1, token: 'g'.repeat(32) }); // a mall order (task 38)
+    await seed(db); // the next reseed wipes all of it
+    for (const t of ['gift_cards', 'gift_card_moves', 'campaigns', 'campaign_recipients', 'orders', 'order_groups']) assert.equal(Number((await db(t).count({ n: '*' }))[0].n), 0, t);
+  } finally {
+    await rm(uploadDir, { recursive: true, force: true });
+  }
 });

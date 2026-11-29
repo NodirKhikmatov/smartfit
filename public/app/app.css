@@ -518,7 +518,7 @@ dialog.mirror:not([open]) { display: none; }
 .mirror-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--s-3); background: rgb(29 28 25 / .55); color: var(--accent-ink); font-weight: var(--weight-medium); text-align: center; padding: var(--s-4); }
 .mirror-note { margin: 0; color: var(--ink-2); min-height: 1.5em; }
 .mirror-rail { display: flex; flex-direction: column; gap: var(--s-2); overflow-y: auto; min-height: 0; padding: 2px; }
-.mirror-item { display: grid; gap: var(--s-1); padding: var(--s-2); height: auto; border-radius: var(--r-md); background: var(--surface); text-align: center; font-size: var(--text-sm); line-height: 1.25; white-space: normal; }
+.mirror-item { flex: none; /* task 67: keep its height and let the rail scroll (nine items squashed and overlapped at 1280×800) */ display: grid; gap: var(--s-1); padding: var(--s-2); height: auto; border-radius: var(--r-md); background: var(--surface); text-align: center; font-size: var(--text-sm); line-height: 1.25; white-space: normal; }
 .mirror-item img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: var(--r-sm); background: var(--sunken); }
 .mirror-item[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 0; }
 .mirror-item:disabled { opacity: .45; }

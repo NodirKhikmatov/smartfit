@@ -99,6 +99,7 @@ dialog.drawer.left .side-inner { flex: 1; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
 .tabs-row { display: flex; gap: var(--s-2); margin-bottom: var(--s-4); overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .tabs-row .chip { flex: none; }
+@media (min-width: 64em) { .tabs-row { flex-wrap: wrap; overflow-x: visible; } } /* task 67: on a desktop every tab shows (Sozlamalar has ten) */
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: end; margin-bottom: var(--s-4); }
 .toolbar .grow { flex: 1; min-width: 12rem; }
 .toolbar input[type=date] { min-width: 9.5rem; }
