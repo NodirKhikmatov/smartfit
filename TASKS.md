@@ -660,3 +660,62 @@ Done when:
 - Tests for the placement maths (shoulder seams on the shoulders, hem below the hips, trousers waist to ankle, knees standing in for ankles, tilt either way, nothing when out of view); a kiosk run.
 
 Notes: `track()` and `garmentBox()` in `public/app/pose.js` (the size model, IMAGE mode on the video, one frame at a time, boxes eased 45 % per frame). The drawing is anchored by its own shoulder or waist line (`GARMENT_ART`, the demo drawings' 400 × 400 layout — **shortcut**: real photos need cut-outs and a per-product fit box) and the demo SVGs are loaded without their background card (a blob URL, revoked in `clear()`). The mirror button no longer needs a provider (AR is free and local); the AI button does. Shoes and accessories are not drawn live. **Kiosk check 2026-11-21** (headless Chrome, the demo photo as a still fake camera): jacket and trousers land on the shoulders and legs; a moving person not checked (the fake camera is a still). 494 tests on SQLite.
+
+# Phase 9 — selling more, bringing customers back, and the books (see `docs/AUDIT.md` › Phase 9)
+
+Added on 2026-11-30 at the user's request ("yangi phase lar yaratib qil"). Do them in order. Each task keeps the project rules (CLAUDE.md), the scoping of tasks 22, 36 and 37 (`canSee` / `inStores`, mall role = summary numbers only) and the plans of task 45 (a new feature names its plan limit, if any).
+
+## [ ] 62. A shop's own gift cards
+Customers ask for "sovg'a sertifikati" for birthdays. Phase 8 deferred gift cards because a mall-wide card means holding money across shops; a card a shop sells for itself does not.
+- The owner or manager turns gift cards on per organisation (amounts allowed, validity in months, default 12). The cashier sells one in the staff app or admin: an amount, paid cash / card like a day-closing sale (task 51), a code printed as a QR card (reuse the label printing of task 32) — the code is shown once and stored hashed with its last 4 characters.
+- The customer pays with it: at checkout on the kiosk / phone ("Sovg'a kartasi" code field next to the promo code) and at the cashier. It can pay part of an order; the rest is paid as usual. The balance can never go below 0, even with two checkouts at once (row lock like the last-item test of task 8). A cancelled or refunded order puts the used amount back.
+- A balance page by code (`/g`, rate-limited like promo tries) and an admin list (sold, used, left, expired) with CSV; every movement is a row (sale, spend, refund, expiry, manual correction by the owner with a reason, audit-logged).
+- Only that organisation's stores accept it; in a mall cart the card pays only that shop's order.
+Done when:
+- Tests: sell → spend part → spend the rest; two concurrent spends never overdraw; refund puts it back; expired and wrong-org cards refused; the code is never stored or logged in clear; brute force hits the limit; day closing counts gift-card sales and gift-card payments separately; org isolation; mall cart pays only its shop.
+- Browser check: sell in the staff app at 375, pay part on the kiosk, the balance page and the admin list, uz/ru.
+
+## [ ] 63. A mall pickup desk
+A customer who buys in four shops of a mall walks to four counters today (task 38 makes one cart, pickup stays per shop).
+- The mall admin turns on a pickup desk (its name and floor on the map of task 44) and adds desk staff (a `desk` role inside the mall: sees only group orders bound for the desk, never prices beyond the order total, never shop admin pages).
+- At mall checkout the customer picks "Bitta joydan olish (desk)" or pickup per shop. For the desk, each shop's order shows "Deskka topshirish": the shop packs it and marks it handed over; the desk scans or opens the shop's bag and marks it received.
+- The desk board (staff-app style, 375 first): group orders with each shop's part as waiting / at the desk; when all parts are in, the customer gets one message (Telegram if linked, else the order page shows it) and one QR; the desk scans it and hands over everything at once. Not collected in N days (mall setting, default 3) → each shop is told to take its part back.
+- Payment stays per shop as in task 38; the desk never takes money.
+Done when:
+- Tests: desk choice only when the mall has a desk; a shop marks only its own part; the desk sees only its mall's desk orders; "ready" only when every part is in; hand-over once; the reminder after N days; role isolation (desk ≠ shop admin ≠ mall admin).
+- Browser check: a 3-shop mall order through to hand-over at 375, the map pin, uz/ru.
+
+## [ ] 64. Real product photos in the live mirror
+Task 61 dresses the body only with the demo drawings (shortcut: real photos need cut-outs and a fit box).
+- On the product form, "Ko'zgu uchun rasm": upload a PNG with a transparent background (or a JPG/PNG on white, which the browser turns transparent with a simple near-white flood fill from the edges, shown before saving), then drag two lines over it — shoulder line and hem for tops and outerwear, waist and hem for trousers — and the centre. Saved as the product's mirror image and fit box (`GARMENT_ART`-shaped numbers per product).
+- The live mirror uses a product's own mirror image and box when it has one, the demo drawing's box otherwise; products with neither are not offered live (as now). The AI picture path is unchanged.
+- The image goes through the same upload checks as product photos (type sniffed, size limit, re-encoded).
+Done when:
+- Tests: the fit box validation (0–1, shoulder above hem, centre inside); the mirror list includes a product only with an image + box or a demo drawing; the placement maths with a custom box; upload checks; another shop's product refused.
+- Browser check: make a cut-out from a white-background photo in admin at 1280, then see it on the body in the kiosk mirror with the fake camera.
+
+## [ ] 65. Telegram messages to a shop's customers
+A shop has customers who linked Telegram (task 27) and nothing to tell them with.
+- The owner (and a manager for their stores) writes a message: text ≤ 700 characters in uz and/or ru (each customer gets their language), an optional picture, an optional button to the catalogue, an item page or a promo code (task 26).
+- Who gets it (a segment): everyone who opted in; bought in the last N days / not in the last N days; bought from a category; points balance ≥ X (task 34); waited for an item now back in stock (task 31). The count is shown before sending.
+- Sending: only customers who opted in to shop news (a new consent switch on the profile, off by default; existing profiles stay off), paced under Telegram's limits in the background, a "Xabarlar kerak emas" button in every message that turns it off at once. A plan limit per month (task 45). Each campaign keeps sent / failed / opted out / orders within 7 days that came from its link.
+- Off without `TELEGRAM_BOT_TOKEN` (the page says "ulanadi").
+Done when:
+- Tests (fake Telegram): only opted-in customers of that organisation; each segment; language choice; pacing and retry on 429; the opt-out button; the plan limit; attribution of an order to the campaign link; org isolation; nothing is sent twice when the job restarts.
+- Browser check: write, preview the count, send to a fake bot, see the numbers, uz/ru.
+
+## [ ] 66. Exports for the accountant
+Sellers, points and the mall have CSVs; orders, which the accountant needs most, have none.
+- "Hisobot eksporti" in admin for the owner and a manager (their stores): a period (Tashkent days, ≤ 366) and one of: **orders** (one row per order: number, date, store, channel, status, customer phone masked unless the role may see it, subtotal, discounts by kind — promo, bundle, points, gift card — delivery fee, total, payment method, seller), **order lines** (one row per line with SKU, size, quantity, unit price, discount share, cost if known (task 49), seller), **daily summary** (per store and day: orders, items, revenue by payment method, refunds, cash counted at closing).
+- CSV in UTF-8 with BOM (opens right in Excel), `;` as separator option for Russian-locale Excel, numbers as plain integers in so'm, dates as `YYYY-MM-DD HH:MM` Tashkent; the formula guard of the CSV import for text cells.
+- Big periods stream instead of building the whole file in memory; the request is rate-limited and audit-logged.
+Done when:
+- Tests: totals in the three exports agree with each other and with the profit report for the same period; discounts by kind add up to the order discount; refunds; scoping (manager sees only their stores, staff and mall refused); BOM and separator; formula guard; a 10 000-order period streams.
+- Browser check: download each export at 1280, open the summary; uz/ru headers.
+
+## [ ] 67. Phase 9 wrap-up: demo data, landing page, full walk
+- Seed: gift cards on for the demo shop with two sold cards, a pickup desk in the demo mall with a desk login, mirror images for three demo products, one sent campaign (fake bot numbers).
+- The landing page and README name the new features as the code does them ("ulanadi" where a key is needed); README env table and launch checklist updated.
+- Reseed the dev DB (backup first), recreate the demo logins, restart port 3070, walk every new screen and the old main flows in uz and ru at 1280 and 375.
+Done when:
+- `npm test` green on SQLite and Postgres 16; the walk finds no error; the demo logins are in `.env`.

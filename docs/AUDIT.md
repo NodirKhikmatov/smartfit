@@ -212,3 +212,14 @@ Planned from what a shop owner and a mall still can't do after phase 7, not from
 | Gift cards; points shared across a mall's shops | — | **Defer**: the shop or mall would hold customers' money and settle between shops |
 | Fiscal receipts (OFD); a Billz / 1C / MoySklad connector | A stock sync API (task 20) | **Defer**: needs the shop's own contract and API access |
 | A mall pickup desk for group orders | Pickup at each shop | **Defer**: needs a mall staff process to design against |
+
+## Phase 9 — selling more, bringing customers back, and the books (2026-11-30)
+
+| What shops and malls ask for | What Smart Fit has | Decision |
+|---|---|---|
+| "Sovg'a sertifikati" for birthdays | — (deferred in phase 8 as a mall-wide card) | **Task 62**: a gift card each shop sells for itself; mall-wide stays deferred |
+| One place to collect a 4-shop mall order | One cart, pickup per shop | **Task 63**: a mall pickup desk with its own role and board |
+| Real clothes on the body in the live mirror | Demo drawings only | **Task 64**: a cut-out and fit box per product, made in admin |
+| Telling customers about new stock and sales | Telegram for orders, alerts and points only | **Task 65**: opt-in Telegram campaigns with segments and results |
+| The accountant needs orders in Excel | CSVs for sellers, points, mall stats | **Task 66**: orders, order lines and daily summary exports |
+| Fiscal receipts (OFD); Billz / 1C / MoySklad connector; points across a mall | Stock sync API | **Still deferred**: needs the shop's own contracts and API access |
