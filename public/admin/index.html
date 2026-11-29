@@ -595,6 +595,31 @@
             <div class="seg" role="group" id="mapFloorTabs" data-i18n-aria-label="adm.map.floors"></div>
             <div id="mapBody"></div>
           </section>
+          <!-- Task 63: the pickup desk — one place where a customer collects every shop's part of a mall order -->
+          <section class="card panel span-2" aria-labelledby="mallDeskTitle">
+            <div class="panel-head">
+              <div><h2 id="mallDeskTitle" data-i18n="adm.desk.title"></h2><p class="panel-sub" data-i18n="adm.desk.sub"></p></div>
+            </div>
+            <form id="deskForm" novalidate>
+              <label class="check"><input type="checkbox" name="on"> <span data-i18n="adm.desk.on"></span></label>
+              <div class="form-grid">
+                <label class="field"><span data-i18n="field.desk_name"></span> <input name="name" maxlength="80" autocomplete="off" data-i18n-placeholder="adm.desk.name_ph"></label>
+                <label class="field"><span data-i18n="field.floor"></span> <select name="floor"></select></label>
+                <label class="field"><span data-i18n="field.desk_days"></span> <input name="days" type="number" min="1" max="30" step="1" required inputmode="numeric" aria-describedby="deskDaysHint"><span class="hint" id="deskDaysHint" data-i18n="adm.desk.days_hint"></span></label>
+              </div>
+              <p class="hint" id="deskPinHint"></p>
+              <p class="error" id="deskError" role="alert"></p>
+              <div class="actions"><button class="primary" id="deskSave" data-i18n="adm.set.save"></button></div>
+            </form>
+            <h3 class="section-title" data-i18n="adm.desk.staff"></h3>
+            <ul class="plain-list" id="deskStaff"></ul>
+            <form class="toolbar" id="deskInvite" novalidate>
+              <label class="grow"><span data-i18n="field.email"></span> <input name="email" type="email" required maxlength="200" autocomplete="off"></label>
+              <button class="primary" id="deskInviteGo"><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#plus"></use></svg><span data-i18n="adm.desk.invite"></span></button>
+            </form>
+            <p class="error" id="deskInviteError" role="alert"></p>
+            <div id="deskInviteLink"></div>
+          </section>
           <!-- Task 43: what shops submitted; approved ones rotate on the mall kiosk's idle screen in this order -->
           <section class="card panel span-2" aria-labelledby="mallOffersTitle">
             <div class="panel-head">

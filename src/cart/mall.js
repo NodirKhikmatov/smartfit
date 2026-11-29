@@ -7,6 +7,7 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { fail } from '../admin/routes.js';
 import { qrSvg, publicBase } from '../qr.js';
+import { deskOf, pickupCode, partState, isReady } from '../admin/desk.js';
 import { TOKEN, CASHIER, iso, stamp, releaseExpired, extendGroup, lockCart, openCart, addLines, parseItems, missedThen, cartView, customer, checkoutInput, placeOrder, release } from './cart.js';
 
 const MAX_SHOPS = 10; // shops in one mall cart (each holds up to 20 units, task 8)
@@ -26,12 +27,13 @@ async function mallView(db, mallToken) {
   }
   return {
     token: mallToken, mall_id: carts[0].mall_id, expires_at: stamp(carts[0].expires_at), hold_ms: msLeft(carts[0].expires_at),
+    desk: await deskOf(db, carts[0].mall_id), // task 63: { name, floor, … } when the customer may pick it, else null
     count: shops.reduce((n, s) => n + s.cart.items.reduce((m, i) => m + i.quantity, 0), 0), shops,
   };
 }
 
 // The group as its customer sees it (checkout answer and the public status page): no name, phone or address.
-async function groupView(db, g) {
+async function groupView(db, g, req = null) {
   const mall = await db('malls').where({ id: g.mall_id }).first('id', 'name', 'city', 'address');
   // Task 44: map = the shop has a pin on a floor plan of this mall and is shown (the "xaritada ko'rish" link).
   const orders = await db('orders as o').join('stores as s', 's.id', 'o.store_id')
@@ -39,8 +41,17 @@ async function groupView(db, g) {
     .select('o.*', 's.name as store_name', 's.mall_floor', 's.mall_unit', 's.logo_url', 's.mall_id as store_mall', 's.mall_hidden', 's.map_x', 'f.plan_url as plan');
   const items = await db('order_items as i').join('products as p', 'p.id', 'i.product_id').whereIn('i.order_id', orders.map((o) => o.id)).orderBy('i.id')
     .select('i.order_id', 'p.name', 'p.name_ru', 'p.category', 'i.size', 'i.quantity', 'i.unit_price');
+  // Task 63: a desk group — where the desk is, each part's state and, once everything is in, the QR the desk scans
+  // (this page's own link) and the 6-digit code. The desk is shown as it is set now (even if switched off since).
+  const deskSide = g.pickup === 'desk' ? await (async () => {
+    const m = await db('malls as m').leftJoin('mall_floors as f', 'f.id', 'm.desk_floor_id').where('m.id', g.mall_id).first('m.desk_name', 'm.desk_x', 'f.name as floor', 'f.plan_url');
+    const ready = !g.handed_at && isReady(orders);
+    const url = req && `${publicBase(req)}/mall-order/${g.token}`;
+    return { desk: { name: m.desk_name ?? '', floor: m.floor ?? null, map: Boolean(m.plan_url && m.desk_x != null), ready, handed_at: stamp(g.handed_at), back: g.back_at != null,
+      ...(ready && { code: g.pickup_code, ...(url && { qr: qrSvg(url) }) }) } };
+  })() : {};
   return {
-    number: g.number, created_at: stamp(g.created_at), mall,
+    number: g.number, created_at: stamp(g.created_at), mall, pickup: g.pickup ?? 'shops', ...deskSide,
     orders: orders.map((o) => ({
       store: { ...shopOf({ ...o, id: o.store_id, name: o.store_name }), map: o.store_mall === g.mall_id && !o.mall_hidden && o.map_x != null && o.plan != null }, number: o.number, status: o.status, payment_status: o.payment_status, fulfillment: o.fulfillment,
       items: items.filter((i) => i.order_id === o.id).map(({ order_id, ...i }) => i),
@@ -48,6 +59,7 @@ async function groupView(db, g) {
       delivery_fee: o.delivery_fee, total: o.total, instalment_months: o.instalment_months, instalment_monthly: o.instalment_monthly,
       paid_at: stamp(o.paid_at), expires_at: stamp(o.expires_at), pay_ms: o.payment_status === 'pending' ? msLeft(o.expires_at) : null,
       track: `/order/${o.notify_token}`, // the shop order's own page (Telegram button, fit question)
+      ...(o.desk && { desk_state: partState(o) }), // task 63
     })),
   };
 }
@@ -116,7 +128,8 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     res.status(204).end();
   });
 
-  // { name, phone, shops: [{ store_id, points?, instalment?, gift? }] } → one order per shop and the group, all or nothing.
+  // Task 63: pickup = 'shops' (default) or 'desk' (only when the mall's desk is on): one place for every shop's part.
+  // { name, phone, pickup?, shops: [{ store_id, points?, instalment?, gift? }] } → one order per shop and the group, all or nothing.
   // Pickup only (decided: the customer is in the mall; delivery from several shops is a follow-up). Each shop's order
   // is priced by that shop's rules (bundle, promo code, points of its organisation, its instalment terms). A problem in
   // one shop (a promo code that stopped working, points changed, a term no longer offered) rolls everything back and
@@ -129,6 +142,8 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     if (!Array.isArray(asked) || asked.length > MAX_SHOPS || asked.some((s) => !Number.isInteger(s?.store_id))) throw fail(400, 'err.invalid', { field: 'field.items' });
     // Task 62: gift = so'm of that shop's own gift card (put on its store cart): a card pays only its own shop's order.
     const input = new Map(asked.map((s) => [s.store_id, checkoutInput({ points: s.points, instalment: s.instalment, gift: s.gift }, CASHIER)]));
+    const pickup = b.pickup ?? 'shops';
+    if (!['shops', 'desk'].includes(pickup)) throw fail(400, 'err.invalid', { field: 'field.pickup' });
     const mt = req.params.token;
     const groupId = await db.transaction(async (trx) => {
       if (!TOKEN.test(mt) || !(await extendGroup(trx, mt))) throw fail(404, 'err.cart_not_found'); // locks every shop's cart
@@ -144,12 +159,13 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
       const mall = await trx('malls').where({ id: mallId }).first('order_seq');
       if (!mall) throw fail(409, 'err.mall_shop_gone'); // the mall was removed meanwhile
       const number = mall.order_seq;
-      const [{ id }] = await trx('order_groups').insert({ mall_id: mallId, number, token: token16() }).returning('id');
+      if (pickup === 'desk' && !(await deskOf(trx, mallId))) throw fail(409, 'err.desk_off');
+      const [{ id }] = await trx('order_groups').insert({ mall_id: mallId, number, token: token16(), pickup, ...(pickup === 'desk' && { pickup_code: pickupCode() }) }).returning('id');
       for (const cart of full) {
         const store = await trx('stores').where({ id: cart.store_id }).first('id', 'name', 'mall_id', 'mall_hidden');
         try {
           if (store.mall_id !== mallId || store.mall_hidden) throw fail(409, 'err.mall_shop_gone');
-          await placeOrder(trx, cart, who, input.get(cart.store_id) ?? checkoutInput({}, CASHIER), token16(), { group_id: id, group_number: number });
+          await placeOrder(trx, cart, who, input.get(cart.store_id) ?? checkoutInput({}, CASHIER), token16(), { group_id: id, group_number: number, ...(pickup === 'desk' && { desk: true }) });
         } catch (err) {
           throw Object.assign(err, { store: { id: store.id, name: store.name } });
         }
@@ -158,7 +174,7 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     });
     const g = await db('order_groups').where({ id: groupId }).first();
     const url = `${publicBase(req)}/mall-order/${g.token}`; // the group status page
-    res.status(201).json({ ...(await groupView(db, g)), track: { url, svg: qrSvg(url) } });
+    res.status(201).json({ ...(await groupView(db, g, req)), track: { url, svg: qrSvg(url) } });
   });
 
   return r;
@@ -171,7 +187,7 @@ export function createOrderGroupRouter(db) {
     await releaseExpired(db);
     const g = TOKEN.test(req.params.token) ? await db('order_groups').where({ token: req.params.token }).first() : null;
     if (!g) throw fail(404, 'err.order_not_found');
-    res.json(await groupView(db, g));
+    res.json(await groupView(db, g, req));
   });
   return r;
 }

@@ -1,7 +1,7 @@
 // Kiosk service worker (task 21), served as /kiosk-sw.js with scope /kiosk.
 // Caches the app shell (network first, so updates arrive at once) and /vendor files (cache first; their paths are versioned).
 // Never API responses, product photos (/uploads) or anything else: those always go to the network.
-const CACHE = 'sf-kiosk-v6'; // v6: task 62 gift card field
+const CACHE = 'sf-kiosk-v7'; // v7: task 63 the mall desk choice and pin (v6: task 62 gift card field)
 const SHELL = [
   "/kiosk", "/app/app.js", "/app/flow.js", "/app/mall.js", "/app/directory.js", "/app/offers.js", "/app/idle.js", "/app/keypad.js", "/app/kiosk.js", "/app/pose.js", "/app/tryon.js", "/app/app.css",
   "/shared/ui.css", "/shared/ui.js", "/shared/i18n.js", "/shared/icons.svg", "/shared/favicon.svg", "/favicon.ico",

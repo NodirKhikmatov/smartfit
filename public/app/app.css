@@ -537,3 +537,18 @@ dialog.mirror:not([open]) { display: none; }
 /* Task 62: the gift card balance page (/g). */
 .gift-check { display: grid; gap: var(--s-3); padding: var(--s-4); margin-bottom: var(--s-4); }
 .gift-check .field, .gift-check p { margin: 0; }
+
+/* Task 63: the mall order page's pickup desk banner (where, how many parts are in; when ready, the QR and the code). */
+.desk-card { display: grid; gap: var(--s-2); padding: var(--s-4); margin-bottom: var(--s-4); }
+.desk-card h2, .desk-card p { margin: 0; }
+.desk-card.ready { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-1); }
+.desk-card .tgqr { justify-self: center; }
+.desk-code { display: flex; align-items: baseline; justify-content: center; gap: var(--s-2); }
+.desk-code strong { font-size: var(--text-xl); letter-spacing: .12em; }
+#mcPickup { border: 0; margin: 0; padding: 0; }
+#mcPickup legend { padding: 0; margin-bottom: var(--s-2); font-weight: var(--weight-strong); }
+#mcPickup .chips span { flex-direction: column; gap: 0; padding: var(--s-2) var(--s-3); min-height: 3.5rem; }
+#mcPickup .chips small { font-weight: var(--weight-regular); color: inherit; opacity: .85; }
+#mcPickup .chips small bdi { display: inline-block; white-space: nowrap; }
+#mcPickup .chips small bdi + bdi { margin-left: .3em; }
+#mcPickup .chips small bdi:not(:last-child)::after { content: ' ·'; }

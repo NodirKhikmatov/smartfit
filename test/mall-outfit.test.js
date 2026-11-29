@@ -352,6 +352,7 @@ test('migration 032 down and up', async () => {
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044
     await m.migrate.down(); // 043

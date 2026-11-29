@@ -19,10 +19,12 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
   let mall = null, found = null, seq = 0, timer = null, offers = []; // task 43: the mall's current approved offers
   let cart = null, done = null, holdTimer = null; // task 38: the mall cart view, the last checkout's answer
   const chosen = {}; // per shop: { points: use the linked points, months: '' or an instalment term }
+  let pickup = 'shops'; // task 63: 'desk' = every shop's part at the mall's pickup desk
   // Task 44: the directory's filters (also the map's floor), the shop picked on the map (?pin=ID from a mall order's
   // status page), the open / closed marks on screen, this kiosk's own spot ("Siz shu yerdasiz") and the screen shown.
   const filter = { floor: '', category: '' };
   let picked = Number(new URLSearchParams(location.search).get('pin')) || 0, openMarks = [], screen = '';
+  const toDesk = new URLSearchParams(location.search).get('desk') === '1'; // task 63: a desk order's page opens the desk's floor
   const spot = spotOf();
   // Task 53: counts for the mall admin's analytics. Nothing about the visitor or the device goes with them: the mall, what
   // happened, kiosk or phone, and the shop or the search word. A visit counts once per browser session on a phone and
@@ -201,6 +203,7 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     $('mcForm').hidden = !cart?.shops.length;
     if (!cart?.shops.length) return $('mcBody').replaceChildren(el('div', { className: 'empty' }, icon('bag'), el('p', { textContent: t('kiosk.mcart.empty') })));
     $('mcBody').replaceChildren(...cart.shops.map(shopCard));
+    drawPickup();
     // Every shop's hold runs out at the same moment; the countdown comes from the server's hold_ms.
     const until = Date.now() + cart.hold_ms;
     const tick = () => {
@@ -213,6 +216,25 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     holdTimer = setInterval(tick, 1000);
   }
 
+  // Task 63: per shop (default) or one place, the mall's pickup desk. Rebuilt only when the desk changes, so a pick keeps its focus.
+  const deskWhere = (d) => [d.name, d.floor && t('kiosk.mall.floor', { n: d.floor })].filter(Boolean).join(' · ');
+  const payNote = () => { $('mcPayNote').textContent = t(pickup === 'desk' ? 'kiosk.desk.pay_note' : 'kiosk.mcart.pay_note'); };
+  function drawPickup() {
+    const d = cart?.desk;
+    $('mcPickup').hidden = !d;
+    if (!d) pickup = 'shops';
+    payNote();
+    if (!d) return;
+    const box = $('mcPickupChoices'), key = deskWhere(d);
+    if (box.dataset.desk === key) return;
+    box.dataset.desk = key;
+    // The desk's name and floor each stay on one line (a floor like "1-qavat" must not break at its hyphen).
+    const where = [d.name, d.floor && t('kiosk.mall.floor', { n: d.floor })].filter(Boolean).map((x) => el('bdi', { textContent: x }));
+    const opt = (v, label, sub) => el('label', {}, el('input', { type: 'radio', name: 'pickup', value: v, checked: pickup === v, onchange: () => { pickup = v; payNote(); } }),
+      el('span', {}, label, sub ? el('small', {}, ...sub) : null));
+    box.replaceChildren(opt('shops', t('kiosk.desk.per_shop')), opt('desk', t('kiosk.desk.one'), where));
+  }
+
   async function place(e) {
     e.preventDefault();
     const f = $('mcForm');
@@ -220,10 +242,12 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     $('mcPlace').disabled = true;
     try {
       done = await api(`/mall-cart/${cart.token}/checkout`, {
-        name: f.fullname.value, phone: f.phone.value,
+        name: f.fullname.value, phone: f.phone.value, ...(cart.desk && pickup === 'desk' && { pickup: 'desk' }),
         shops: cart.shops.map((s) => ({ store_id: s.store.id, ...(usePoints(s) && { points: s.cart.points.max }), ...(totalsOf(s).gift_paid && { gift: totalsOf(s).gift_paid }), ...(chosen[s.store.id].months && { instalment: Number(chosen[s.store.id].months) }) })),
       });
       f.reset(); // a kiosk must not show the last customer's name and phone
+      pickup = 'shops';
+      delete $('mcPickupChoices').dataset.desk;
       setMallCart(null);
     } catch (err) {
       $('mcError').textContent = err.store ? `${err.store.name}: ${err.message}` : err.message;
@@ -243,6 +267,8 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
       : el('a', { className: 'button primary wide', href: new URL(done.track.url, location.href).pathname, textContent: t('kiosk.track.link') });
     $('mcBody').replaceChildren(
       el('div', { className: 'order-no', textContent: t('kiosk.mcart.number', { n: done.number }) }),
+      // Task 63: one place — the desk collects every paid part; the customer hears once all of it is there.
+      done.pickup === 'desk' ? el('p', { className: 'notice', textContent: t('kiosk.desk.done', { desk: deskWhere(done.desk) }) }) : null,
       ...done.orders.map((o) => el('section', { className: 'card mc-shop' }, shopHead(o.store, el('strong', { className: 'num', textContent: t('kiosk.track.title', { n: o.number }) })),
         el('div', { className: 'sum' }, ...o.items.map((i) => row(lineText(i), fmt.som(i.unit_price * i.quantity))),
           ...discountRows({ bundle: o.bundle_discount, promo: o.promo_discount, code: o.promo_code, points: o.points_discount, gift: o.gift_paid, last4: o.gift_last4 }),
@@ -358,7 +384,8 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
   // allows that; no style attribute). A tap shows the shop's entry under the plan. Filters: the category; the floor = the tab.
   function drawMap() {
     const here = mall.spots.find((k) => k.id === spot);
-    const floor = mall.floors.find((f) => f.name === filter.floor) ?? mall.floors.find((f) => f.id === here?.floor_id) ?? mall.floors[0];
+    const deskFloor = toDesk && !filter.floor && mall.desk?.pin ? mall.floors.find((f) => f.id === mall.desk.floor_id) : null;
+    const floor = deskFloor ?? mall.floors.find((f) => f.name === filter.floor) ?? mall.floors.find((f) => f.id === here?.floor_id) ?? mall.floors[0];
     filter.floor = floor.name;
     $('mapFloors').hidden = mall.floors.length < 2;
     $('mapFloors').replaceChildren(...mall.floors.map((f) => el('button', { type: 'button', className: 'chip', ariaPressed: String(f === floor), textContent: t('kiosk.mall.floor', { n: f.name }),
@@ -378,7 +405,8 @@ export function mallScreen({ mallId, api, kiosk, saved }) {
     };
     box.replaceChildren(img,
       ...shops.map((s) => pin(s.pin, s.name, { type: 'button', className: `pin${s.id === picked ? ' picked' : ''}`, ariaLabel: [s.name, where(s)].filter(Boolean).join(', '), ariaPressed: String(s.id === picked), onclick: () => pick(s) })),
-      ...(here?.floor_id === floor.id ? [pin(here.pin, t('kiosk.map.here'), { className: 'pin here' })] : []));
+      ...(here?.floor_id === floor.id ? [pin(here.pin, t('kiosk.map.here'), { className: 'pin here' })] : []),
+      ...(mall.desk?.pin && mall.desk.floor_id === floor.id ? [pin(mall.desk.pin, mall.desk.name, { className: `pin desk${toDesk ? ' picked' : ''}` })] : [])); // task 63
     const sel = shops.find((s) => s.id === picked);
     $('mapHint').textContent = t(shops.length ? 'kiosk.map.hint' : 'kiosk.map.no_pins');
     $('mapCard').replaceChildren(...(sel ? [shopItem(sel, false)] : []));

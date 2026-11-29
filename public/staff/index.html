@@ -122,6 +122,12 @@
         <div class="actions" id="ssActions"></div>
       </div>
     </section>
+    <!-- Task 63: the mall pickup desk's board (role desk only; the shop tabs are hidden for it) -->
+    <section id="deskBoard" hidden>
+      <h2 id="deskTitle"></h2>
+      <p class="notice warn" id="deskOff" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#alert"></use></svg><span data-i18n="staff.desk.off"></span></p>
+      <div class="list" id="deskList"></div>
+    </section>
     <!-- Task 62: selling a gift card. The code is shown once, with its QR card to print -->
     <section id="gift" data-section hidden>
       <h2 data-i18n="staff.gift.title"></h2>
@@ -160,6 +166,24 @@
     </section>
   </main>
 </div>
+<!-- Task 63: the desk hands a ready group over: the customer's QR (camera) or the 6-digit code from their order page -->
+<dialog id="handDlg" aria-labelledby="handTitle">
+  <form id="handForm" method="dialog" novalidate>
+    <h2 id="handTitle"></h2>
+    <p class="hint" data-i18n="staff.desk.hand_hint"></p>
+    <div class="stock-code">
+      <label class="field grow"><span data-i18n="kiosk.desk.code"></span> <input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-describedby="handHint"></label>
+      <button type="button" class="icon-btn" id="handCam" aria-pressed="false" data-i18n-aria-label="staff.desk.scan" data-i18n-title="staff.desk.scan" hidden><svg class="icon" aria-hidden="true"><use href="/shared/icons.svg#camera"></use></svg></button>
+    </div>
+    <p class="hint" id="handHint" data-i18n="staff.desk.code_hint"></p>
+    <video id="handVideo" playsinline muted hidden></video>
+    <p class="error" id="handError" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="handCancel" data-i18n="common.cancel"></button>
+      <button class="primary" id="handGo" data-i18n="staff.desk.hand"></button>
+    </div>
+  </form>
+</dialog>
 <!-- Task 62: the customer pays (part of) a waiting order with the shop's gift card -->
 <dialog id="giftPayDlg" aria-labelledby="giftPayTitle">
   <form id="giftPayForm" method="dialog" novalidate>

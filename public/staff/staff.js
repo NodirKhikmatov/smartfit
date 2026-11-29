@@ -49,6 +49,12 @@ async function show() {
   if (!me) return $('login').email.focus();
   // Task 54: the organisation requires two-step login and this account has none yet: set it up on the account page first.
   if (me.two_step?.setup) return location.assign('/admin/#/settings?tab=account');
+  // Task 63: the mall's pickup desk has only its board here.
+  $('tabs').hidden = me.role === 'desk';
+  $('deskBoard').hidden = me.role !== 'desk';
+  if (me.role === 'desk') $('sound').hidden = true; // nothing rings on the desk board
+  for (const sct of document.querySelectorAll('[data-section]')) if (me.role === 'desk') sct.hidden = true;
+  if (me.role === 'desk') return deskPoll();
   renderStock();
   $('salesBody').replaceChildren(); // another person may have signed in
   if (tab === 'sales') loadSales();
@@ -112,7 +118,7 @@ async function poll() {
   }
   if (me) timer = setTimeout(poll, POLL_MS);
 }
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && me && poll());
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && me && (me.role === 'desk' ? deskPoll() : poll()));
 
 // ---------- Sound and vibration. Browsers allow both only after a tap on the page, hence the one-time button.
 const unlock = () => {
@@ -208,13 +214,18 @@ function fittingCard(f) {
 const handed = (o, s) => s === 'delivered' && o.fulfillment === 'pickup';
 const stepLabel = (o, s) => t(handed(o, s) ? 'adm.step.handed' : `adm.step.${s}`);
 const statusLabel = (o, s) => t(handed(o, s) ? 'adm.status.handed' : `adm.status.${s}`);
+// Task 63: a mall desk order: the shop packs it and hands the bag to the mall's pickup desk (not to the customer).
+// Told to take it back (not collected in time): it is an ordinary pickup here again.
+const deskStep = (o) => (o.desk && !o.desk_sent_at && !o.desk_back_at && ['new', 'packing'].includes(o.status)
+  ? [act(`d${o.id}`, t('staff.desk.send'), () => call(`/orders/${o.id}/desk`, { method: 'POST' }), t('staff.desk.sent', { n: o.number }))] : []);
 function orderCard(o) {
   return el('article', { className: 'card req' },
     el('header', {}, el('h3', { textContent: `№ ${o.number}` }), el('span', { className: `badge ${o.status === 'new' ? 'warn' : 'ok'}`, textContent: t(`adm.status.${o.status}`) })),
     el('p', { className: 'muted', textContent: [o.customer_name, t(o.fulfillment === 'pickup' ? 'adm.orders.pickup' : 'adm.orders.delivery'), o.instalment_months && t('adm.order.instalment_short', { n: o.instalment_months }), o.group_number && t('adm.order.mall_group', { n: o.group_number }), storeOf(o)].filter(Boolean).join(' · ') }),
+    o.desk && el('p', { className: `notice${o.desk_back_at ? ' warn' : ''}`, textContent: t(o.desk_back_at ? 'staff.desk.back' : 'staff.desk.for_desk') }),
     el('ul', { className: 'picks' }, ...o.items.map(pick)),
-    el('div', { className: 'actions' }, ...o.next.map((s, i) => act(`o${o.id}${s}`, stepLabel(o, s),
-      () => call(`/orders/${o.id}/status`, { method: 'POST', body: { status: s } }), t('staff.order_toast', { n: o.number, status: statusLabel(o, s) }), i > 0))));
+    el('div', { className: 'actions' }, ...deskStep(o), ...o.next.map((s, i) => act(`o${o.id}${s}`, stepLabel(o, s),
+      () => call(`/orders/${o.id}/status`, { method: 'POST', body: { status: s } }), t('staff.order_toast', { n: o.number, status: statusLabel(o, s) }), i > 0 || deskStep(o).length > 0))));
 }
 
 // Task 51: an order waiting at the till. The customer pays; staff say how (an instalment order only by instalment).
@@ -629,17 +640,19 @@ $('scanAdd').onclick = () => {
 
 // Camera: BarcodeDetector reads QR labels and barcodes; elsewhere the SKU is typed (the button stays hidden).
 $('camBtn').onclick = () => (cam ? stopCam() : startCam());
-async function startCam() {
-  $('scanError').textContent = '';
+// The camera through BarcodeDetector only. Stock scans by default; task 63's desk passes its own video, button and hit.
+const STOCK_CAM = { video: 'camView', button: 'camBtn', error: 'scanError', formats: SCAN_FORMATS, hit: (v) => { $('scanForm').code.value = v; find(); } };
+async function startCam(o = STOCK_CAM) {
+  $(o.error).textContent = '';
   try {
-    const formats = (await BarcodeDetector.getSupportedFormats()).filter((f) => SCAN_FORMATS.includes(f));
+    const formats = (await BarcodeDetector.getSupportedFormats()).filter((f) => o.formats.includes(f));
     const detector = new BarcodeDetector({ formats });
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    const v = $('camView');
-    cam = { stream, timer: 0 };
+    const v = $(o.video);
+    cam = { stream, timer: 0, o };
     v.srcObject = stream;
     v.hidden = false;
-    $('camBtn').setAttribute('aria-pressed', 'true');
+    $(o.button).setAttribute('aria-pressed', 'true');
     await v.play();
     const tick = async () => {
       if (!cam) return;
@@ -648,8 +661,7 @@ async function startCam() {
         if (hit?.rawValue) {
           stopCam();
           navigator.vibrate?.(60);
-          $('scanForm').code.value = hit.rawValue;
-          return find();
+          return o.hit(hit.rawValue);
         }
       } catch {}
       if (cam) cam.timer = setTimeout(tick, 250);
@@ -657,17 +669,18 @@ async function startCam() {
     tick();
   } catch {
     stopCam();
-    $('scanError').textContent = t('staff.stock.cam_error');
+    $(o.error).textContent = t('staff.stock.cam_error');
   }
 }
 function stopCam() {
   if (!cam) return;
+  const { o } = cam;
   clearTimeout(cam.timer);
   cam.stream.getTracks().forEach((x) => x.stop());
   cam = null;
-  $('camView').srcObject = null;
-  $('camView').hidden = true;
-  $('camBtn').setAttribute('aria-pressed', 'false');
+  $(o.video).srcObject = null;
+  $(o.video).hidden = true;
+  $(o.button).setAttribute('aria-pressed', 'false');
 }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && stopCam());
 
@@ -787,8 +800,105 @@ function diffView(d) {
 initLang();
 document.title = `${t('staff.title')} · Smart Fit`;
 const switches = [langSwitch(() => relabel(), { short: true }), langSwitch(() => relabel())];
-const relabel = () => { document.title = `${t('staff.title')} · Smart Fit`; switches.forEach((s) => s.sync()); render(); renderStock(); if (tab === 'sales') loadSales(); };
+const relabel = () => { document.title = `${t('staff.title')} · Smart Fit`; switches.forEach((s) => s.sync()); render(); renderStock(); if (tab === 'sales') loadSales(); if (deskData) renderDesk(); };
 $('lang').replaceChildren(switches[0]);
 $('loginLang').replaceChildren(switches[1]);
 navigator.serviceWorker?.register('/staff/sw.js', { scope: '/staff/' }).catch(() => {}); // installable + offline shell; never a blocker
 show();
+
+// ---------- Task 63: the mall's pickup desk. One poll of GET /desk: group orders bound for this desk, each shop's part
+// at its shop / on the way / here; a part handed over by its shop is received here; a group with every part in is
+// handed over with the customer's QR (the mall order page's own link, scanned) or its 6-digit code. No money here.
+let deskTimer = 0, deskData = null, handing = null;
+const DESK_PART = { shop: 'staff.desk.p_shop', sent: 'staff.desk.p_sent', desk: 'staff.desk.p_desk', handed: 'staff.desk.p_handed', back: 'staff.desk.p_back', cancelled: 'staff.desk.p_cancelled' };
+async function deskPoll() {
+  clearTimeout(deskTimer);
+  if (me?.role !== 'desk') return;
+  try {
+    deskData = await call('/desk');
+    $('offline').hidden = true;
+    renderDesk();
+  } catch (err) {
+    if (err.offline) $('offline').hidden = false;
+    else if (me) toast(err.message, { tone: 'danger' });
+  }
+  if (me?.role === 'desk') deskTimer = setTimeout(deskPoll, POLL_MS);
+}
+const placeOf = (st) => [st.floor && t('kiosk.mall.floor', { n: st.floor }), st.unit && t('kiosk.mall.unit', { n: st.unit })].filter(Boolean).join(' · ');
+const deskWhere = (d) => (d ? [d.name, d.floor && t('kiosk.mall.floor', { n: d.floor })].filter(Boolean).join(' · ') : '');
+function renderDesk() {
+  const d = deskData, focused = document.activeElement?.dataset?.key;
+  $('deskTitle').textContent = [d.mall, deskWhere(d.desk)].filter(Boolean).join(' · ');
+  $('deskOff').hidden = Boolean(d.desk);
+  const ready = d.groups.filter((g) => g.ready && !g.back), waiting = d.groups.filter((g) => !g.ready && !g.back), back = d.groups.filter((g) => g.back);
+  const section = (title, list) => (list.length ? [el('h3', { className: 'desk-h', textContent: `${t(title)} · ${list.length}` }), ...list.map(deskCard)] : []);
+  $('deskList').replaceChildren(...section('staff.desk.ready', ready), ...section('staff.desk.waiting', waiting), ...section('staff.desk.back_list', back),
+    ...(d.groups.length ? [] : [empty('staff.desk.empty', 'staff.desk.empty_text')]),
+    ...(d.handed.length ? [el('h3', { className: 'desk-h', textContent: t('staff.desk.handed_today', { n: d.handed.length }) }),
+      el('ul', { className: 'plain muted' }, ...d.handed.map((g) => el('li', { textContent: t('staff.desk.handed_row', { n: g.number, who: g.customer_name, time: fmt.time(g.handed_at) }) })))] : []));
+  if (focused) document.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+function deskCard(g) {
+  const live = g.parts.filter((p) => p.state !== 'cancelled');
+  const inDesk = live.filter((p) => p.state === 'desk').length;
+  return el('article', { className: `card req${g.ready ? ' mine' : ''}` },
+    el('header', {}, el('h3', { textContent: t('staff.desk.group', { n: g.number }) }),
+      el('span', { className: `badge ${g.ready ? 'ok' : 'warn'}`, textContent: g.ready ? t('staff.desk.all_in') : t('staff.desk.n_of', { n: inDesk, of: live.length }) })),
+    el('p', { className: 'muted', textContent: [g.customer_name, t('staff.desk.total', { sum: fmt.som(g.total) })].join(' · ') }),
+    el('ul', { className: 'desk-parts' }, ...g.parts.map((p) => el('li', {},
+      el('div', { className: 'desk-part-head' }, el('strong', { textContent: `${p.store.name} · № ${p.number}` }),
+        el('span', { className: `badge ${p.state === 'desk' ? 'ok' : p.state === 'cancelled' ? 'danger' : 'warn'}`, textContent: t(DESK_PART[p.state]) })),
+      placeOf(p.store) && el('span', { className: 'muted', textContent: placeOf(p.store) }),
+      el('span', { className: 'muted', textContent: p.items.map((i) => `${productName(i)} ${sizeText(i.size)}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join(', ') }),
+      p.state === 'sent' && !g.back && deskAct(`r${p.id}`, t('staff.desk.receive'), async () => { await call(`/desk/parts/${p.id}/receive`, { method: 'POST' }); toast(t('staff.desk.received', { store: p.store.name, n: g.number })); })))),
+    g.ready && !g.back && el('div', { className: 'actions' }, deskAct(`h${g.id}`, t('staff.desk.hand'), () => openHandover(g))));
+}
+function deskAct(key, label, run) {
+  const b = el('button', { type: 'button', className: 'primary', textContent: label });
+  b.dataset.key = key;
+  b.onclick = async () => {
+    b.disabled = true;
+    try { await run(); } catch (err) { toast(err.message, { tone: 'danger' }); }
+    deskPoll();
+  };
+  return b;
+}
+// The hand-over: the customer's QR (any scan that is the mall order page's link) or the code they read out.
+function openHandover(g) {
+  handing = g;
+  const f = $('handForm');
+  f.reset();
+  $('handError').textContent = '';
+  $('handTitle').textContent = t('staff.desk.hand_title', { n: g.number });
+  $('handCam').hidden = !('BarcodeDetector' in window);
+  $('handDlg').showModal();
+  f.code.focus();
+}
+const DESK_CAM = { video: 'handVideo', button: 'handCam', error: 'handError', formats: ['qr_code'], hit: (v) => {
+  const m = String(v).match(/\/mall-order\/([a-f0-9]{32})(?:[/?#]|$)/);
+  if (!m) return void ($('handError').textContent = t('staff.desk.not_qr'));
+  handOver({ token: m[1] });
+} };
+$('handCam').onclick = () => (cam ? stopCam() : startCam(DESK_CAM));
+$('handCancel').onclick = () => $('handDlg').close();
+$('handDlg').addEventListener('close', stopCam);
+$('handForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = e.target.code.value.replace(/\D/g, '');
+  if (code.length !== 6) return void ($('handError').textContent = t('staff.desk.code_hint'));
+  handOver({ code });
+});
+async function handOver(proof) {
+  $('handError').textContent = '';
+  $('handGo').disabled = true;
+  try {
+    await call('/desk/handover', { method: 'POST', body: { group_id: handing.id, ...proof } });
+    $('handDlg').close();
+    toast(t('staff.desk.handed', { n: handing.number }));
+    deskPoll();
+  } catch (err) {
+    $('handError').textContent = err.message;
+  } finally {
+    $('handGo').disabled = false;
+  }
+}

@@ -234,7 +234,7 @@ test('read-only: every admin write is refused in one place, except finishing ord
   const PUBLIC = ['POST /login', 'POST /invite/check', 'POST /invite/accept', ...PUBLIC_ACCOUNT];
   const ALLOWED = ['POST /cash/close', 'POST /me/password', 'POST /me/two-step', 'POST /me/two-step/codes', 'POST /me/two-step/off', 'POST /me/logout-all', // task 54: own account,
     'POST /team/:id/reset', 'PATCH /org/two-step', // a member's reset link and the two-step rule
-    'POST /orders/:id/status', 'POST /orders/:id/pay', 'POST /orders/:id/gift', 'POST /orders/:id/returns', 'POST /fitting/:id/accept', 'POST /fitting/:id/done']; // task 62: a gift card at the till
+    'POST /orders/:id/status', 'POST /orders/:id/pay', 'POST /orders/:id/gift', 'POST /orders/:id/desk', 'POST /orders/:id/returns', 'POST /fitting/:id/accept', 'POST /fitting/:id/done']; // task 62: a gift card at the till
   assert.deepEqual(routes.map(([m, p]) => `${m} ${p}`).filter((r) => READONLY_ROUTES.some((re) => re.test(r.replace(/:id/g, '1')))).sort(), [...ALLOWED].sort(), 'the allow-list is exactly these');
   const snapshot = async () => JSON.stringify([await db('products').where({ store_id: shop.storeId }).select('id', 'price', 'updated_at'), await db('stores').where({ id: shop.storeId }).first(),
     await db('admin_invites').where({ organization_id: shop.orgId }).count({ n: '*' }), await db('organizations').where({ id: shop.orgId }).first()]);

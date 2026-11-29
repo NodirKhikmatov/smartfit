@@ -128,6 +128,9 @@ export async function refundPaid(trx, orderId) {
 export function nextStatuses(o) {
   if (o.payment_status === 'pending') return o.status === 'new' ? ['cancelled'] : [];
   if (o.payment_status !== 'paid') return [];
+  // Task 63: a mall desk order is handed over by the desk. Once its bag went to the desk the shop has no step, unless it
+  // was told to take it back: then it is an ordinary pickup at the shop again.
+  if (o.desk && o.status === 'packing') return o.desk_back_at ? ['delivered', 'cancelled'] : o.desk_sent_at ? [] : ['cancelled'];
   if (o.status === 'new') return ['packing', 'cancelled'];
   if (o.status === 'packing') return [o.fulfillment === 'delivery' ? 'shipping' : 'delivered', 'cancelled'];
   if (o.status === 'shipping') return ['delivered'];
@@ -276,10 +279,12 @@ export async function orderView(db, order) {
     .select('i.id', 'i.product_id', 'p.name', 'p.name_ru', 'p.category', 'p.sizes', 'p.color', 'p.shelf_location', 'i.size', 'i.quantity', 'i.unit_price', 'i.discount', 'i.returned', 'i.fit');
   const { id, number, store_id, customer_name, phone, fulfillment, address, lat, lon, status, payment_status, payment_method, subtotal, delivery_fee, total, promo_code, promo_discount, bundle_discount, points_discount,
     instalment_months, instalment_percent, instalment_monthly, group_number, paid_with, gift_paid, gift_last4 } = order;
+  const desk = Boolean(order.desk); // task 63: this part goes to the mall's pickup desk
   return {
     id, number, store_id, customer_name, phone, fulfillment, address, lat, lon, status, payment_status, payment_method, paid_with: paid_with ?? null, subtotal, delivery_fee, total,
     promo_code, promo_discount, bundle_discount, points_discount, instalment_months, instalment_percent, instalment_monthly,
     gift_paid: gift_paid ?? 0, gift_last4: gift_last4 ?? null, // task 62
+    desk, ...(desk && { desk_sent_at: stamp(order.desk_sent_at), desk_received_at: stamp(order.desk_received_at), desk_back_at: stamp(order.desk_back_at) }),
     group_number: group_number ?? null, // task 38: the mall order this shop's order is part of
     expires_at: stamp(order.expires_at), paid_at: stamp(order.paid_at), created_at: stamp(order.created_at), items,
   };
@@ -654,6 +659,8 @@ export function createOrderRouter(db, { methods = CASHIER, link = () => null } =
       instalment_months: v.instalment_months, instalment_monthly: v.instalment_monthly,
       delivery_fee: v.delivery_fee, total: v.total, created_at: v.created_at, paid_at: v.paid_at, expires_at: v.expires_at,
       pay_ms: o.payment_status === 'pending' ? msLeft(o.expires_at) : null, pay_url: pay?.url ?? null, telegram: link(o.notify_token)?.url ?? null,
+      // Task 63: this part is collected at the mall's pickup desk (the mall order's page shows where and when).
+      ...(o.desk && { desk: { name: (await db('order_groups as g').join('malls as m', 'm.id', 'g.mall_id').where('g.id', o.group_id).first('m.desk_name'))?.desk_name ?? '' } }),
     });
   });
 

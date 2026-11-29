@@ -308,6 +308,7 @@ test('migration 043 goes down and up', async () => {
   try {
     await m.migrate.latest();
     await m('malls').insert({ name: 'Qoladi', city: 'Toshkent', address: 'Navoiy 1', report_chat_id: 123 });
+    await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044
     await m.migrate.down(); // 043

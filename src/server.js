@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { releaseExpired } from './cart/cart.js';
 import { expirePoints } from './cart/points.js';
 import { expireGifts } from './cart/gift.js';
+import { deskSweep } from './admin/desk.js';
 import { startNotifications } from './notify/telegram.js';
 
 installLogging();
@@ -20,6 +21,8 @@ createApp(db, { logRequests: true }).listen(port, () => console.log(`Smart Fit: 
 
 // Expired holds also come back without any cart traffic, so recommendations see the stock again.
 setInterval(() => releaseExpired(db).catch((err) => console.error('hold sweep failed:', err.message)), 60_000).unref();
+// Task 63: mall desk groups that became ready, and bags left at the desk too long (each shop is told to take its part back).
+setInterval(() => deskSweep(db).catch((err) => console.error('desk sweep failed:', err.message)), 60_000).unref();
 
 // Task 39: points past their organisation's expiry term become 'expire' ledger rows (safe beside checkouts and other processes).
 const sweepPoints = () => Promise.all([

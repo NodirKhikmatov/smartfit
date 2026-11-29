@@ -64,6 +64,7 @@ What phase 3 (tasks 23–28, features seen in similar products) added:
   Telegram reminder 7 days before. The owner can add or remove points for one customer with a reason (never below
   zero; audited). The customer list has a search by name or phone and a CSV export.
 - **Gift cards (62):** a shop's own "sovg'a kartasi", sold at the till, paid with at checkout or the till (see below).
+- **Mall pickup desk (63):** one place in a mall to collect every shop's part of a mall order (see below).
 
 Stack: Node.js 22 + Express 5, Knex with PostgreSQL in production (SQLite file in development), vanilla JS frontend,
 Caddy for HTTPS.
@@ -567,6 +568,21 @@ on an expired card as an `expire` movement. The list shows sold / used / left / 
 correct a balance with a reason (never below zero; audited). Day closing counts card sales (cash ones are in the drawer)
 and what cards paid of orders apart from the orders' money. Turning selling off or a plan without it stops sales only:
 cards already sold are always accepted.
+
+## Mall pickup desk (task 63)
+
+A mall admin turns it on in Admin → Savdo markazi → "Yagona olish joyi (desk)": a name, a floor, how many days bags
+wait (default 3), and the desk's pin on the floor plan (tap the plan, pick "Desk"). Desk staff get a one-time invite
+link there (role `desk`: one mall, no store; it reaches only its own account and the desk board in the staff app
+`/staff/`, never a shop's or the mall admin's pages). At mall checkout the customer picks "Har bir do'kondan" (as before)
+or "Bitta joydan". Payment stays per shop (each shop's cashier). Each shop packs its paid part and taps
+"Deskka topshirish" (staff app or admin order page); the desk taps "Qabul qildim" when the bag arrives. When every part
+that isn't cancelled is in, the customer gets one Telegram message (if linked) and the mall order page shows a QR and a
+6-digit code; the desk scans the QR (staff app camera, where the browser has BarcodeDetector) or types the code and
+hands everything over at once (each shop order becomes handed over, points are earned as usual). Bags not collected
+within the mall's days (counted from the first bag received): each shop is told (its Telegram staff chat, and the order
+shows again in its staff app) to take its part back; it is then an ordinary pickup at that shop. A sweep in the server
+runs every minute for "ready" and "take back".
 
 ## Launch checklist
 

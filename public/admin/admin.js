@@ -184,7 +184,8 @@ async function show() {
   $('app').hidden = !me;
   if (!me) return;
   // Task 28: the shop-floor role has only the staff app, and (task 54) its account page here.
-  if (me.role === 'staff' && !location.hash.startsWith('#/settings')) return location.replace('/staff/');
+  // Task 63: so does the mall's pickup desk (its board is in the staff app).
+  if (['staff', 'desk'].includes(me.role) && !location.hash.startsWith('#/settings')) return location.replace('/staff/');
   // Task 37: a mall admin has no store at all and only the mall page (the server refuses everything else).
   const mallRole = me.role === 'mall';
   const acct = acctOnly();
@@ -208,14 +209,14 @@ async function show() {
   for (const li of $('nav').children) if (!li.id) li.hidden = mallRole;
   $('navMall').hidden = $('navMallStats').hidden = !mallRole; // task 53: "Tahlil"
   // Task 54: staff, and anyone whose organisation requires two-step login they haven't set up, get only their account.
-  if (acct) for (const li of $('nav').children) li.hidden = li.id !== 'navSettings' && !(me.role === 'staff' && li.querySelector('[data-route=staff]'));
+  if (acct) for (const li of $('nav').children) li.hidden = li.id !== 'navSettings' && !(['staff', 'desk'].includes(me.role) && li.querySelector('[data-route=staff]'));
   document.querySelector('.side-inner > .wordmark').href = acct ? '#/settings?tab=account' : mallRole ? '#/mall' : '#/dashboard';
   if (!mallRole && !acct) await loadCats();
   $('form').store_id.replaceChildren(...stores.map((s) => el('option', { value: s.id, textContent: s.name })));
   render();
   if (!mallRole && !acct) pollBadge();
 }
-const acctOnly = () => me.role === 'staff' || me.two_step?.setup;
+const acctOnly = () => ['staff', 'desk'].includes(me.role) || me.two_step?.setup;
 
 // Sign-in: email + password, then (task 54) the authenticator code when the account has two-step login on.
 let ticket = null;
@@ -758,11 +759,31 @@ function renderOrder(o) {
       ...fact('adm.orders.fulfillment', o.fulfillment === 'pickup' ? t('adm.orders.pickup') : t('adm.order.delivery_to', { address: o.address })),
       ...fact('adm.orders.payment', payBadge(o), ` ${method(o)}`, ...(o.payment_status === 'pending' && o.expires_at ? [' · ', deadline(Math.max(0, Date.parse(o.expires_at) - Date.now()))] : [])),
       ...fact('adm.order.tg', t(o.telegram ? 'adm.order.tg_on' : 'adm.order.tg_off'))),
-    groupMark(o), ...instNotice(o), el('h3', { textContent: t('adm.order.items') }), itemsList(o, true), totalsBlock(o), ...returnsList(o));
+    groupMark(o), ...instNotice(o), ...deskNotice(o), el('h3', { textContent: t('adm.order.items') }), itemsList(o, true), totalsBlock(o), ...returnsList(o));
   $('orderActions').replaceChildren(
     ...(o.payment_status === 'pending' ? payButtons(o, $('orderError')) : []),
+    ...(canSendDesk(o) ? [el('button', { type: 'button', className: 'primary', onclick: (e) => sendDesk(o, e.currentTarget) }, icon('store'), t('staff.desk.send'))] : []),
     ...o.next.map((s) => el('button', { type: 'button', className: s === 'cancelled' ? 'danger' : 'primary', textContent: stepName(o, s), onclick: (e) => setStatus(o, s, e.currentTarget) })),
     ...(o.payment_status === 'paid' ? [el('button', { type: 'button', onclick: () => printReceipt(o) }, icon('print'), t('adm.receipt.print'))] : []));
+}
+// Task 63: a mall desk order: the shop hands its bag to the mall's pickup desk; the desk hands everything over at once.
+const DESK_ADMIN = { sent: 'adm.desk.sent', back: 'staff.desk.back', received: 'adm.desk.received', waiting: 'staff.desk.for_desk' };
+const canSendDesk = (o) => o.desk && o.payment_status === 'paid' && ['new', 'packing'].includes(o.status) && !o.desk_sent_at && !o.desk_back_at;
+const deskNotice = (o) => (o.desk && o.status !== 'cancelled' ? [el('div', { className: `notice${o.desk_back_at ? ' warn' : ''}` }, icon('info'),
+  el('p', { textContent: t(DESK_ADMIN[o.desk_back_at ? 'back' : o.desk_received_at ? 'received' : o.desk_sent_at ? 'sent' : 'waiting']) }))] : []);
+async function sendDesk(o, btn) {
+  $('orderError').textContent = '';
+  btn.disabled = true;
+  try {
+    const next = await call(`/orders/${o.id}/desk`, { method: 'POST' });
+    renderOrder(next);
+    keepFocus();
+    toast(t('staff.desk.sent', { n: o.number }));
+    refreshAfterOrder();
+  } catch (err) {
+    $('orderError').textContent = err.message;
+    btn.disabled = false;
+  }
 }
 async function setStatus(o, s, btn) {
   if (s === 'cancelled' && !(await confirmDialog({ title: t('adm.order.cancel_title', { id: o.number }), text: t(o.payment_status === 'paid' ? 'adm.order.cancel_paid' : 'adm.order.cancel_unpaid'), ok: t('adm.step.cancelled'), cancel: t('common.back'), danger: true }))) return;
@@ -3465,7 +3486,7 @@ async function loadMall(quiet = false) {
   seg($('mallDays'), [['7', t('adm.stats.days', { n: 7 })], ['30', t('adm.stats.days', { n: 30 })]], String(days), (v) => setParams({ ...route.params, days: v === '7' ? '' : v }));
   const stop = quiet ? () => {} : skeletonRows($('mallShopRows'), 6, 3);
   try {
-    const [d, qr, mo, map] = await Promise.all([call(`/mall?days=${days}`), mallQr ?? call('/mall/qr'), call('/mall/offers'), call('/mall/map')]);
+    const [d, qr, mo, map, desk] = await Promise.all([call(`/mall?days=${days}`), mallQr ?? call('/mall/qr'), call('/mall/offers'), call('/mall/map'), call('/mall/desk')]);
     stop();
     if (seq !== loads.mall) return;
     mallData = d;
@@ -3473,6 +3494,8 @@ async function loadMall(quiet = false) {
     stateBox($('mallError'));
     drawMall(d, qr);
     drawMallOffers(mo);
+    mallDesk = desk;
+    drawDesk(desk, map);
     drawMallMap(map);
   } catch (err) {
     stop();
@@ -3715,7 +3738,8 @@ function drawMallMap(d, force = false) {
     return b;
   };
   plan.append(...shops.filter((s) => s.pin).map((s) => pin(s.pin, s.name, s.hidden ? ' off' : '', () => openPin(floor, { shop: s }, s.pin))),
-    ...spots.map((k) => pin(k.pin, k.label, ' here', () => openPin(floor, { spot: k }, k.pin))));
+    ...spots.map((k) => pin(k.pin, k.label, ' here', () => openPin(floor, { spot: k }, k.pin))),
+    ...(mallDesk?.pin && mallDesk.floor_id === floor.id ? [pin(mallDesk.pin, mallDesk.name || t('adm.desk.title'), ' desk', () => openPin(floor, { desk: true }, mallDesk.pin))] : [])); // task 63
   const copy = (url) => navigator.clipboard?.writeText(url).then(() => toast(t('adm.qr.copied')), () => toast(t('common.error'), { tone: 'danger' }));
   $('mapBody').replaceChildren(upload, err, plan,
     el('div', { className: 'bar' }, el('button', { type: 'button', onclick: () => openPin(floor, null, { x: 50, y: 50 }) }, icon('map-pin'), t('adm.map.add')),
@@ -3756,8 +3780,9 @@ function openPin(floor, target, at) {
   pinf.what.replaceChildren(
     ...mapData.shops.filter((s) => s.floor === floor.name).map((s) => el('option', { value: `s${s.id}`, textContent: [s.name, s.unit, s.pin && t('adm.map.pinned')].filter(Boolean).join(' · ') })),
     ...mapData.spots.filter((k) => k.floor_id === floor.id).map((k) => el('option', { value: `k${k.id}`, textContent: t('adm.map.kiosk_named', { name: k.label }) })),
-    el('option', { value: 'new', textContent: t('adm.map.kiosk_new') }));
-  pinf.what.value = target?.shop ? `s${target.shop.id}` : target?.spot ? `k${target.spot.id}` : pinf.what.options[0].value;
+    el('option', { value: 'new', textContent: t('adm.map.kiosk_new') }),
+    el('option', { value: 'd', textContent: t('adm.desk.pin_option') })); // task 63: the pickup desk (it moves to this floor)
+  pinf.what.value = target?.shop ? `s${target.shop.id}` : target?.spot ? `k${target.spot.id}` : target?.desk ? 'd' : pinf.what.options[0].value;
   pinf.what.disabled = Boolean(target);
   pinf.x.value = pct(at.x);
   pinf.y.value = pct(at.y);
@@ -3779,7 +3804,8 @@ pinf.onsubmit = async (e) => {
   if (!pinf.reportValidity()) return;
   const pin = { x: pct(Number(pinf.x.value)), y: pct(Number(pinf.y.value)) }, v = pinf.what.value, id = Number(v.slice(1)), floorId = pinning.floor.id;
   try {
-    if (v[0] === 's') await call(`/mall/stores/${id}`, { method: 'PATCH', body: { pin } });
+    if (v === 'd') await call('/mall/desk', { method: 'PATCH', body: { floor_id: floorId, pin } }); // task 63
+    else if (v[0] === 's') await call(`/mall/stores/${id}`, { method: 'PATCH', body: { pin } });
     else if (v === 'new') await call('/mall/spots', { method: 'POST', body: { floor_id: floorId, label: pinf.label.value.trim(), pin } });
     else await call(`/mall/spots/${id}`, { method: 'PATCH', body: { floor_id: floorId, label: pinf.label.value.trim(), pin } });
     $('pinDlg').close();
@@ -3790,7 +3816,8 @@ pinf.onsubmit = async (e) => {
 $('pinRemove').onclick = async () => {
   const { target } = pinning;
   try {
-    if (target.shop) await call(`/mall/stores/${target.shop.id}`, { method: 'PATCH', body: { pin: null } });
+    if (target.desk) await call('/mall/desk', { method: 'PATCH', body: { pin: null } }); // task 63
+    else if (target.shop) await call(`/mall/stores/${target.shop.id}`, { method: 'PATCH', body: { pin: null } });
     else {
       if (!(await confirmDialog({ title: t('adm.map.spot_delete', { name: target.spot.label }), text: t('adm.map.spot_delete_text'), ok: t('common.delete'), danger: true }))) return;
       await call(`/mall/spots/${target.spot.id}`, { method: 'DELETE' });
@@ -3799,6 +3826,59 @@ $('pinRemove').onclick = async () => {
     toast(t('adm.form.saved'), { tone: 'ok' });
     loadMall(true);
   } catch (err) { $('pinError').textContent = err.message; }
+};
+
+// ---------- Task 63: the pickup desk: on/off, its name, floor and the days bags wait; its pin is set on the map above.
+// Desk staff: a one-time invite link (shown once) and on / off, like a shop's team.
+let mallDesk = null;
+const df = $('deskForm');
+function drawDesk(d, map) {
+  if (document.activeElement?.form !== df) {
+    df.on.checked = d.on;
+    df.name.value = d.name;
+    df.days.value = d.days;
+    df.floor.replaceChildren(el('option', { value: '', textContent: t('adm.desk.no_floor') }), ...map.floors.map((f) => el('option', { value: f.id, textContent: t('adm.mall.floor', { n: f.name }) })));
+    df.floor.value = d.floor_id ?? '';
+  }
+  $('deskPinHint').textContent = t(d.pin ? 'adm.desk.pinned' : 'adm.desk.pin_hint');
+  $('deskStaff').replaceChildren(...(d.staff.length ? d.staff.map((a) => el('li', { className: 'spot-row' }, el('strong', { textContent: a.email }),
+    el('span', { className: `badge ${a.disabled ? 'off' : 'ok'}`, textContent: t(a.disabled ? 'adm.team.disabled' : 'adm.team.active') }),
+    el('button', { type: 'button', onclick: (e) => deskStaff(a, e.currentTarget) }, t(a.disabled ? 'adm.team.enable' : 'adm.team.disable'))))
+    : [el('li', { className: 'muted', textContent: t('adm.desk.no_staff') })]),
+  ...(d.invites ? [el('li', { className: 'muted', textContent: t('adm.desk.invites_open', { n: d.invites }) })] : []));
+}
+df.onsubmit = async (e) => {
+  e.preventDefault();
+  $('deskError').textContent = '';
+  if (!df.reportValidity()) return;
+  $('deskSave').disabled = true;
+  try {
+    await call('/mall/desk', { method: 'PATCH', body: { on: df.on.checked, name: df.name.value.trim(), floor_id: df.floor.value ? Number(df.floor.value) : null, days: Number(df.days.value) } });
+    toast(t('adm.form.saved'), { tone: 'ok' });
+    loadMall(true);
+  } catch (err) { $('deskError').textContent = err.message; } finally { $('deskSave').disabled = false; }
+};
+async function deskStaff(a, btn) {
+  btn.disabled = true;
+  try {
+    await call(`/mall/desk/staff/${a.id}`, { method: 'PATCH', body: { disabled: !a.disabled } });
+    loadMall(true);
+  } catch (err) { toast(err.message, { tone: 'danger' }); btn.disabled = false; }
+}
+$('deskInvite').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  $('deskInviteError').textContent = '';
+  if (!f.reportValidity()) return;
+  $('deskInviteGo').disabled = true;
+  try {
+    const r = await call('/mall/desk/invites', { method: 'POST', body: { email: f.email.value.trim() } });
+    f.reset();
+    const copy = () => navigator.clipboard?.writeText(r.url).then(() => toast(t('adm.qr.copied')), () => toast(t('common.error'), { tone: 'danger' }));
+    $('deskInviteLink').replaceChildren(el('p', { className: 'hint', textContent: t('adm.desk.invite_link', { email: r.email }) }),
+      el('p', { className: 'muted qr-url', textContent: r.url }), el('div', { className: 'actions' }, el('button', { type: 'button', onclick: copy }, t('adm.qr.copy'))));
+    loadMall(true);
+  } catch (err) { $('deskInviteError').textContent = err.message; } finally { $('deskInviteGo').disabled = false; }
 };
 
 // A shop's directory entry: floor, unit, shown or hidden, its logo.

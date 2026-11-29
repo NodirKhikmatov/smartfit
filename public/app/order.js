@@ -68,6 +68,8 @@ function render() {
   $('body').replaceChildren(
     ...(stage === 'cancelled' ? [el('div', { className: 'notice danger' }, icon('alert'), el('p', { textContent: [t('kiosk.track.cancelled'), o.payment_status === 'paid' && t('kiosk.track.refund')].filter(Boolean).join(' ') }))] : []),
     pay,
+    // Task 63: this shop's part is collected at the mall's pickup desk together with the other shops' parts.
+    ...(o.desk && !['delivered', 'cancelled'].includes(stage) ? [el('p', { className: 'notice', textContent: t('kiosk.desk.order_note', { desk: o.desk.name }) })] : []),
     timeline,
     el('div', { className: 'sum card' },
       ...o.items.map((i) => el('div', {}, el('span', { textContent: `${productName(i)} · ${i.size === 'ONE' ? t('common.size_one') : i.size}${i.quantity > 1 ? ` × ${i.quantity}` : ''}` }), el('span', { textContent: fmt.som(i.unit_price * i.quantity) }))),

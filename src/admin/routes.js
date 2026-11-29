@@ -35,6 +35,7 @@ import { sellerRoutes } from './sellers.js';
 import { cashRoutes, PAID_WITH } from './cash.js';
 import { profitRoutes } from './profit.js';
 import { giftRoutes } from './gifts.js';
+import { deskRoutes } from './desk.js';
 import { payWithGift, giftShare, returnGift } from '../cart/gift.js';
 
 export const CATEGORIES = ['outerwear', 'top', 'bottom', 'shoes', 'accessory'];
@@ -46,7 +47,7 @@ export const fail = (status, key, vars = {}) => Object.assign(new Error(key), { 
 export const langOf = (req) => (LANGS.includes(req.query?.lang) ? req.query.lang : req.acceptsLanguages(...LANGS) || 'uz');
 export const errorBody = (lang, err) => ({ code: err.publicKey.slice(4), error: errorText(lang, err.publicKey, err.vars) });
 
-export const publicAdmin = ({ id, email, role, store_id, organization_id, mall_id }) => ({ id, email, role, store_id, organization_id, ...(role === 'mall' && { mall_id }) });
+export const publicAdmin = ({ id, email, role, store_id, organization_id, mall_id }) => ({ id, email, role, store_id, organization_id, ...(['mall', 'desk'].includes(role) && { mall_id }) });
 
 // Store scope (task 22): admin.stores is null for a super-admin (every store), every store of the organisation for an
 // owner, and the one store for a manager. Every admin query that touches store data goes through these two.
@@ -55,7 +56,7 @@ export const canSee = (admin, storeId) => admin.stores === null || admin.stores.
 export const inStores = (admin, q, col) => (admin.stores === null ? q : q.whereIn(col, admin.stores));
 export async function storesOf(db, admin) {
   if (admin.role === 'super') return null;
-  if (admin.role === 'mall') return [];
+  if (admin.role === 'mall' || admin.role === 'desk') return []; // task 63: the desk has no store either
   if (admin.role === 'manager' || admin.role === 'staff') return [admin.store_id];
   return (await db('stores').where({ organization_id: admin.organization_id }).orderBy('id').select('id')).map((s) => s.id);
 }
@@ -209,7 +210,7 @@ const ACCOUNT_ROUTES = [/^GET \/me$/, /^POST \/me\/password$/, /^GET \/me\/(secu
 // What an account may call while its organisation requires two-step login and it has none yet.
 const SETUP_ROUTES = [/^GET \/me$/, /^GET \/me\/(security|two-step\/new)$/, /^POST \/me\/(password|two-step|logout-all)$/];
 // What the staff role may call (task 28): its own account, the floor queue, fitting accept/done and order steps.
-export const STAFF_ROUTES = [...ACCOUNT_ROUTES, /^GET \/me\/sales$/, /^GET \/staff$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/orders\/\d+\/(status|pay|gift)$/, // task 51: staff take payments; task 62: also by gift card
+export const STAFF_ROUTES = [...ACCOUNT_ROUTES, /^GET \/me\/sales$/, /^GET \/staff$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/orders\/\d+\/(status|pay|gift|desk)$/, // task 51: staff take payments; task 62: also by gift card; task 63: bags to the mall desk
   /^GET \/gift-cards\/options$/, /^POST \/gift-cards$/, // task 62: selling a gift card
   // Task 47: receiving and counting. Confirming a count's corrections is not here: a manager or owner does that.
   /^GET \/stock\/(catalog|sessions)$/, /^GET \/stock\/sessions\/\d+$/, /^POST \/stock\/(sessions|scans)$/, /^POST \/stock\/sessions\/\d+\/close$/,
@@ -221,10 +222,13 @@ export const MALL_ROUTES = [...ACCOUNT_ROUTES, /^(GET|PATCH) \/mall$/, /^(POST|D
   /^POST \/mall\/shops$/, /^PATCH \/mall\/stores\/\d+$/, /^(POST|DELETE) \/mall\/stores\/\d+\/logo$/,
   /^GET \/mall\/offers$/, /^POST \/mall\/offers\/\d+\/(approve|reject)$/, /^PATCH \/mall\/slides$/, // task 43: what shops submitted to it
   /^GET \/mall\/map$/, /^(POST|DELETE) \/mall\/floors\/\d+\/plan$/, /^POST \/mall\/spots$/, /^(PATCH|DELETE) \/mall\/spots\/\d+$/, // task 44: the map
-  /^GET \/mall\/stats(\/export)?$/]; // task 53: analytics
+  /^GET \/mall\/stats(\/export)?$/, // task 53: analytics
+  /^(GET|PATCH) \/mall\/desk$/, /^POST \/mall\/desk\/invites$/, /^PATCH \/mall\/desk\/staff\/\d+$/]; // task 63: the pickup desk and its staff
+// Task 63: what the desk role may call: its own account and the desk board (receive a shop's bag, hand a group over).
+export const DESK_ROUTES = [...ACCOUNT_ROUTES, /^GET \/desk$/, /^POST \/desk\/parts\/\d+\/receive$/, /^POST \/desk\/handover$/];
 // Task 45: what a read-only organisation may still write: its own account (task 54: and a team member's reset link, the two-step rule), and finishing orders already placed
 // (paid, handed over, cancelled, returned; a fitting request answered), so a customer who paid gets the goods.
-export const READONLY_ROUTES = [...ACCOUNT_ROUTES, /^POST \/team\/\d+\/reset$/, /^PATCH \/org\/two-step$/, /^POST \/orders\/\d+\/(status|pay|gift|returns)$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/cash\/close$/];
+export const READONLY_ROUTES = [...ACCOUNT_ROUTES, /^POST \/team\/\d+\/reset$/, /^PATCH \/org\/two-step$/, /^POST \/orders\/\d+\/(status|pay|gift|desk|returns)$/, /^POST \/fitting\/\d+\/(accept|done)$/, /^POST \/cash\/close$/];
 // Admin routes that belong to a plan feature (offers have their own one check, canPostOffers).
 const FEATURE_ROUTES = [[/^(POST \/points\/adjust|PATCH \/points)$/, 'points'], [/^POST \/gift-cards$/, 'gifts']]; // task 62: selling needs the plan; cards sold are always accepted
 const STATS_TZ = 'Asia/Tashkent'; // every store is in Uzbekistan (UTC+5, no DST)
@@ -296,6 +300,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     // Task 28: the staff role reaches only the shop-floor routes; every other admin route is 403 for it, whatever it is.
     if (admin.role === 'staff' && !STAFF_ROUTES.some((re) => re.test(`${req.method} ${req.path}`))) throw fail(403, 'err.forbidden');
     if (admin.role === 'mall' && !MALL_ROUTES.some((re) => re.test(`${req.method} ${req.path}`))) throw fail(403, 'err.forbidden');
+    if (admin.role === 'desk' && !DESK_ROUTES.some((re) => re.test(`${req.method} ${req.path}`))) throw fail(403, 'err.forbidden');
     // Task 54: the organisation requires two-step login and this account has none yet: only setting it up is open.
     admin.setup_two_step = !admin.totp_secret && (await orgRequires(db, admin.organization_id));
     if (admin.setup_two_step && !SETUP_ROUTES.some((re) => re.test(`${req.method} ${req.path}`))) throw fail(403, 'err.two_step_required');
@@ -641,7 +646,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     return dateRange(q, 'o.created_at', f);
   }
   const ORDER_COLS = ['o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.phone', 'o.fulfillment', 'o.address', 'o.status',
-    'o.payment_status', 'o.payment_method', 'o.paid_with', 'o.subtotal', 'o.bundle_discount', 'o.promo_discount', 'o.promo_code', 'o.points_discount', 'o.gift_paid', 'o.gift_last4', 'o.delivery_fee', 'o.total', 'o.created_at', 'o.expires_at', 'o.telegram_chat_id',
+    'o.payment_status', 'o.payment_method', 'o.paid_with', 'o.subtotal', 'o.bundle_discount', 'o.promo_discount', 'o.promo_code', 'o.points_discount', 'o.gift_paid', 'o.gift_last4', 'o.desk', 'o.desk_sent_at', 'o.desk_back_at', 'o.delivery_fee', 'o.total', 'o.created_at', 'o.expires_at', 'o.telegram_chat_id',
     'o.instalment_months', 'o.instalment_monthly', 'o.group_number']; // task 35; task 38: the mall order it is part of
 
   // → { items, total, limit, offset }, newest first (dir=asc: oldest first, so the cashier sees the soonest to expire on top).
@@ -735,6 +740,22 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     }
     const now = await db('orders').where({ id: o.id }).first();
     res.json(req.admin.role === 'staff' ? { id: now.id, number: now.number, status: now.status, payment_status: now.payment_status, paid_with: now.paid_with } : await adminView(now));
+  });
+  // Task 63: "Deskka topshirish" — the shop hands its packed part of a desk group to the mall desk. A paid desk order
+  // that is new or packing, once; it leaves the shop's to-do list until the desk hands it over (or sends it back).
+  r.post('/orders/:id/desk', async (req, res) => {
+    const o = await findOrder(req);
+    if (!o.desk) throw fail(409, 'err.desk_not_desk');
+    if (o.payment_status !== 'paid') throw fail(409, 'err.pay_first');
+    const ok = await db.transaction(async (trx) => {
+      const n = await trx('orders').where({ id: o.id, desk: true, payment_status: 'paid' }).whereIn('status', ['new', 'packing']).whereNull('desk_sent_at').whereNull('desk_back_at')
+        .update({ status: 'packing', desk_sent_at: new Date().toISOString(), updated_at: trx.fn.now() });
+      if (n) await audit(trx, req.admin, { action: 'order.desk', storeId: o.store_id, entityId: o.id, label: o.number, before: { status: o.status }, after: { status: 'packing', desk: 'sent' } });
+      return n === 1;
+    });
+    if (!ok) throw fail(409, 'err.status_conflict');
+    const now = await db('orders').where({ id: o.id }).first();
+    res.json(req.admin.role === 'staff' ? { id: now.id, number: now.number, status: now.status, desk_sent_at: stamp(now.desk_sent_at) } : await adminView(now));
   });
   // Task 62: { code } — the customer pays part (or all) of a pending cashier order with the shop's gift card; the rest
   // is then paid as usual (/pay). One card per order; an online or instalment order takes none here.
@@ -853,7 +874,10 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
     const now = Date.now();
     const orders = await inStores(req.admin, db('orders as o').join('stores as s', 's.id', 'o.store_id').where('o.payment_status', 'paid')
       .whereIn('o.status', ['new', 'packing', 'shipping']).orderBy('o.paid_at').limit(50)
-      .select('o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.fulfillment', 'o.status', 'o.payment_status', 'o.paid_at', 'o.instalment_months', 'o.group_number'), 'o.store_id');
+      // Task 63: a bag handed to the mall desk is the desk's now, until the shop is told to take it back.
+      .where((w) => w.where('o.desk', false).orWhereNull('o.desk_sent_at').orWhereNotNull('o.desk_back_at'))
+      .select('o.id', 'o.number', 'o.store_id', 's.name as store_name', 'o.customer_name', 'o.fulfillment', 'o.status', 'o.payment_status', 'o.paid_at', 'o.instalment_months', 'o.group_number',
+        'o.desk', 'o.desk_sent_at', 'o.desk_back_at'), 'o.store_id');
     // Task 51: orders waiting to be paid at the till, soonest to lapse first (no phone or address).
     const pending = await inStores(req.admin, db('orders as o').join('stores as s', 's.id', 'o.store_id').where({ 'o.payment_status': 'pending', 'o.status': 'new' })
       .where('o.expires_at', '>', iso(now)).orderBy('o.expires_at').limit(50)
@@ -891,6 +915,7 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, no
   mallStatsRoutes(r, db, { now }); // task 53
   offerRoutes(r, db, { uploadDir }); // task 43
   pointsRoutes(r, db, { resolveStore }); // task 34
+  deskRoutes(r, db); // task 63
   giftRoutes(r, db, { resolveStore }); // task 62
   reviewRoutes(r, db); // task 46
   stockRoutes(r, db, { findProduct }); // task 47
@@ -1102,8 +1127,8 @@ export async function createAdmin(db, { email, password, storeId = null, orgId =
   email = String(email ?? '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Invalid email');
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) throw new Error('Password must be 8–200 characters');
-  if (role === 'mall' || mallId !== null) {
-    if (role !== 'mall' || storeId !== null || orgId !== null || !(Number.isInteger(mallId) && (await db('malls').where({ id: mallId }).first('id')))) throw new Error('Invalid mall');
+  if (role === 'mall' || role === 'desk' || mallId !== null) { // task 63: a desk member belongs to one mall too
+    if (!['mall', 'desk'].includes(role) || storeId !== null || orgId !== null || !(Number.isInteger(mallId) && (await db('malls').where({ id: mallId }).first('id')))) throw new Error('Invalid mall');
     const [{ id }] = await db('admins').insert({ email, password_hash: await hashPassword(password), role, mall_id: mallId }).returning('id');
     return id;
   }

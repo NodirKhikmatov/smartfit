@@ -14,6 +14,8 @@ import { seed } from '../src/db/seed.js';
 import { createAdmin, createAdminRouter } from '../src/admin/routes.js';
 import { AUDIT_ACTIONS } from '../src/admin/audit.js';
 import { codeFor } from './helpers/account.js';
+import { deskGroup } from './helpers/desk.js';
+import { markPaid } from '../src/cart/cart.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
 const db = testDb();
@@ -267,6 +269,22 @@ test('every mutating admin route writes an audit row', async () => {
     }
     return mallTok;
   };
+  // Task 63: the demo mall's desk on, a desk member, and a desk group of the Tashkent store paid (and sent / received when asked).
+  let deskTok = null;
+  const deskOrder = async ({ sent = false, received = false } = {}) => {
+    const mallId = (await db('malls').orderBy('id').first()).id;
+    await db('malls').where({ id: mallId }).update({ desk_on: true, desk_name: 'Desk' });
+    if (!deskTok) {
+      await createAdmin(db, { email: 'walk.desk@smartfit.uz', password: 'desk-pass-1', mallId, role: 'desk' });
+      deskTok = await login('walk.desk@smartfit.uz', 'desk-pass-1');
+    }
+    const g = await deskGroup(db, call, { mallId, stores: [tashkent] });
+    const o = g.orders[0];
+    await markPaid(db, o.id, Date.now(), null, 'cash');
+    if (sent) await db('orders').where({ id: o.id }).update({ status: 'packing', desk_sent_at: new Date().toISOString() });
+    if (received) await db('orders').where({ id: o.id }).update({ desk_received_at: new Date().toISOString() });
+    return { ...g, order: o };
+  };
   // Task 44: a plan-sized PNG header, the demo mall's floor 2 (with a plan when asked) and a kiosk spot on it.
   const sizedPng = Buffer.alloc(33);
   png.copy(sizedPng, 0, 0, 8);
@@ -449,6 +467,22 @@ test('every mutating admin route writes an audit row', async () => {
       await admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true }, ownerToken);
       const c = (await admin('POST', '/gift-cards', { store_id: tashkent, amount: 100000, paid_with: 'card' }, managerToken)).body;
       return admin('POST', `/gift-cards/${c.id}/adjust`, { amount: -5000, reason: 'Xato sotuv' }, ownerToken);
+    }],
+    // Task 63: the pickup desk — its setting and staff (mall admin), a shop's bag to the desk, the desk's two steps.
+    'PATCH /mall/desk': ['mall.desk', async () => admin('PATCH', '/mall/desk', { on: true, name: `Desk ${Date.now()}` }, await mallToken())],
+    'POST /mall/desk/invites': ['team.invite', async () => admin('POST', '/mall/desk/invites', { email: `desk${Date.now()}@smartfit.uz` }, await mallToken())],
+    'PATCH /mall/desk/staff/:id': ['team.disable', async () => {
+      const id = await createAdmin(db, { email: `desk.off${Date.now()}@smartfit.uz`, password: 'desk-pass-1', mallId: (await db('malls').orderBy('id').first()).id, role: 'desk' });
+      return admin('PATCH', `/mall/desk/staff/${id}`, { disabled: true }, await mallToken());
+    }],
+    'POST /orders/:id/desk': ['order.desk', async () => admin('POST', `/orders/${(await deskOrder()).order.id}/desk`, undefined, managerToken)],
+    'POST /desk/parts/:id/receive': ['desk.receive', async () => {
+      const g = await deskOrder({ sent: true });
+      return admin('POST', `/desk/parts/${g.order.id}/receive`, undefined, deskTok);
+    }],
+    'POST /desk/handover': ['desk.handover', async () => {
+      const g = await deskOrder({ sent: true, received: true });
+      return admin('POST', '/desk/handover', { group_id: g.group.id, code: g.group.pickup_code }, deskTok);
     }],
     'POST /orders/:id/gift': ['order.gift', async () => {
       await admin('PATCH', '/gift-cards/settings', { store_id: tashkent, on: true }, ownerToken);

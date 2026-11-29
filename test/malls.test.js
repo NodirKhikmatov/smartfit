@@ -168,7 +168,11 @@ test('route walk: a mall admin reaches only their own mall; every shop data rout
   const spotA = (await db('mall_spots').where({ mall_id: mallA }).first()).id;
   const [{ id: spotB }] = await db('mall_spots').insert({ mall_id: mallB, floor_id: floorB, label: 'B kiosk', x: 1, y: 1 }).returning('id');
   const fill = (p) => p.replace(/^(\/[a-z-]+(?:\/invites)?)\/:id/, (m, head) => `${head}/${ids[`${head}/:id`]}`).replace('/mall/stores/:id', `/mall/stores/${s1}`).replace('/mall/offers/:id', `/mall/offers/${offerA}`)
-    .replace('/mall/floors/:id', `/mall/floors/${floorA}`).replace('/mall/spots/:id', `/mall/spots/${spotA}`);
+    .replace('/mall/floors/:id', `/mall/floors/${floorA}`).replace('/mall/spots/:id', `/mall/spots/${spotA}`)
+    .replace('/mall/desk/staff/:id', `/mall/desk/staff/${deskA}`);
+  // Task 63: a desk member of each mall.
+  const deskA = await createAdmin(db, { email: 'walk.desk.a@smartfit.uz', password: 'desk-pass-1', mallId: mallA, role: 'desk' });
+  const deskB = await createAdmin(db, { email: 'walk.desk.b@smartfit.uz', password: 'desk-pass-1', mallId: mallB, role: 'desk' });
   const PUBLIC = ['POST /login', 'POST /invite/check', 'POST /invite/accept', ...PUBLIC_ACCOUNT];
   const ALLOWED = {
     'GET /me': async () => assert.equal((await admin('GET', '/me', undefined, mallTokenA)).body.mall_id, mallA),
@@ -269,6 +273,21 @@ test('route walk: a mall admin reaches only their own mall; every shop data rout
     'DELETE /mall/spots/:id': async () => {
       assert.equal((await admin('DELETE', `/mall/spots/${spotB}`, undefined, mallTokenA)).status, 404);
       assert.ok(await db('mall_spots').where({ id: spotB }).first());
+    },
+    // Task 63: the pickup desk of their own mall and its staff; mall B's desk member is 404.
+    'GET /mall/desk': async () => {
+      const r = (await admin('GET', '/mall/desk', undefined, mallTokenA)).body;
+      assert.ok(r.staff.some((a) => a.id === deskA) && !r.staff.some((a) => a.id === deskB));
+    },
+    'PATCH /mall/desk': async () => {
+      assert.equal((await admin('PATCH', '/mall/desk', { on: true, name: 'Desk A' }, mallTokenA)).body.on, true);
+      assert.equal((await db('malls').where({ id: mallB }).first()).desk_on, db.client.config.client === 'pg' ? false : 0);
+      await db('malls').where({ id: mallA }).update({ desk_on: false }); // the directory test below expects no desk
+    },
+    'POST /mall/desk/invites': async () => assert.equal((await admin('POST', '/mall/desk/invites', { email: 'walk.desk.new@smartfit.uz' }, mallTokenA)).body.role, 'desk'),
+    'PATCH /mall/desk/staff/:id': async () => {
+      assert.equal((await admin('PATCH', `/mall/desk/staff/${deskB}`, { disabled: true }, mallTokenA)).status, 404);
+      assert.equal((await admin('PATCH', `/mall/desk/staff/${deskA}`, { disabled: true }, mallTokenA)).body.disabled, true);
     },
     'DELETE /mall/stores/:id/logo': async () => {
       assert.equal((await admin('DELETE', `/mall/stores/${s3}/logo`, undefined, mallTokenA)).status, 404);

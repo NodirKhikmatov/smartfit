@@ -104,3 +104,17 @@ main section[hidden] { display: none; }
 #giftSold .muted { margin: 0; text-align: center; }
 .pay-gift { display: flex; gap: var(--s-2); align-items: end; }
 .pay-gift .field { flex: 1; min-width: 0; }
+
+/* Task 63: the mall pickup desk's board. Each group's parts listed with their shop, place, items and state. */
+#deskBoard h2 { margin: 0; font-size: var(--text-lg); }
+.desk-h { margin: var(--s-2) 0 0; font-size: var(--text-sm); color: var(--ink-2); }
+.desk-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
+.desk-parts li { display: grid; gap: var(--s-1); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+.desk-parts li:last-child { padding-bottom: 0; border-bottom: 0; }
+.desk-parts li > button { justify-self: start; }
+.desk-part-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
+.desk-part-head strong { min-width: 0; overflow-wrap: anywhere; }
+#handVideo { width: 100%; border-radius: var(--r-md); background: var(--ink); }
+.req .notice { margin: 0; }
+.tabs[hidden] { display: none; } /* task 63: the desk role has no shop tabs */
+#handDlg .field { margin-bottom: 0; }

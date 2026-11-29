@@ -152,6 +152,8 @@ test('route walk: the staff role can call only the staff routes', async () => {
       const r = await admin('POST', `/orders/${u.id}/gift`, { code: staffGift }, staff1);
       assert.deepEqual([r.status, r.body.gift.amount, 'phone' in r.body.order], [200, Math.min(100000, u.total), false]);
     },
+    // Task 63: staff hand a mall desk order's bag to the desk (an ordinary order has no such step).
+    'POST /orders/:id/desk': async () => assert.equal((await admin('POST', `/orders/${o.id}/desk`, undefined, staff1)).body.code, 'desk_not_desk'),
     'POST /fitting/:id/accept': async () => assert.equal((await admin('POST', `/fitting/${f}/accept`, {}, staff1)).status, 204),
     'POST /fitting/:id/done': async () => assert.equal((await admin('POST', `/fitting/${f}/done`, {}, staff1)).status, 204),
     'POST /orders/:id/status': async () => {
@@ -313,5 +315,5 @@ test('the staff app: served under /staff/, installable, its service worker never
   }
   assert.doesNotMatch(sw.replace(/^\s*\/\/.*$/gm, ''), /\/api\/|\/uploads/, 'only the shell list is ever cached');
   assert.match(read('public/staff/staff.js'), /serviceWorker\?\.register\('\/staff\/sw\.js', \{ scope: '\/staff\/' \}\)/);
-  assert.match(read('public/admin/admin.js'), /me\.role === 'staff' && !location\.hash\.startsWith\('#\/settings'\)\) return location\.replace\('\/staff\/'\)/); // task 54: but their account page
+  assert.match(read('public/admin/admin.js'), /\['staff', 'desk'\]\.includes\(me\.role\) && !location\.hash\.startsWith\('#\/settings'\)\) return location\.replace\('\/staff\/'\)/); // task 54: but their account page; task 63: the desk too
 });

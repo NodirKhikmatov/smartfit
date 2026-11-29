@@ -351,6 +351,7 @@ test('migration 044 goes down and up', async () => {
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044
     assert.equal(await m.schema.hasTable('admin_logins'), false);

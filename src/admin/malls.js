@@ -19,6 +19,7 @@ import { COLS, inStock, genders, withSizes, audienceOf, customerOf, mySizes } fr
 import { ONLINE_MS } from '../kiosk.js';
 import { mallOffers } from './offers.js';
 import { trialRow, closedOrgs, openOrgs } from '../plans.js';
+import { deskOf } from './desk.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MALL_COLS = ['id', 'name', 'city', 'address', 'lat', 'lon', 'logo_url'];
@@ -484,7 +485,8 @@ async function syncFloors(q, mallId) {
   const names = (await q('stores').where({ mall_id: mallId }).whereNotNull('mall_floor').distinct('mall_floor')).map((r) => r.mall_floor);
   if (names.length) await q('mall_floors').insert(names.map((name) => ({ mall_id: mallId, name }))).onConflict(['mall_id', 'name']).ignore();
   await q('mall_floors').where({ mall_id: mallId }).whereNull('plan_url').whereNotIn('name', names)
-    .whereNotExists(q('mall_spots').whereRaw('mall_spots.floor_id = mall_floors.id')).del();
+    .whereNotExists(q('mall_spots').whereRaw('mall_spots.floor_id = mall_floors.id'))
+    .whereNotExists(q('malls').whereRaw('malls.desk_floor_id = mall_floors.id')).del(); // task 63: nor the pickup desk's floor
 }
 
 // In-stock items of a mall's shown shops whose name or category matches `term` (the mall search; task 53 asks it too,
@@ -524,8 +526,9 @@ export function createMallRouter(db) {
     const planned = new Set(floors.map((f) => f.name));
     const cats = await shown(db('categories as c').join('stores as st', 'st.organization_id', 'c.organization_id'), m.id, closed).where('c.hidden', false)
       .orderBy(['c.sort', 'c.id']).select('st.id as store_id', 'c.id', 'c.name', 'c.name_ru', 'c.image_url');
+    const desk = await deskOf(db, m.id); // task 63: the pickup desk, its floor and pin (only on a floor with a plan)
     res.json({
-      ...m, floors, spots: spots.map(({ x, y, ...k }) => ({ ...k, pin: pinOut(x, y) })),
+      ...m, floors, spots: spots.map(({ x, y, ...k }) => ({ ...k, pin: pinOut(x, y) })), ...(desk && { desk: { name: desk.name, floor: desk.floor, floor_id: desk.floor_id, pin: desk.pin } }),
       shops: shops.map(({ organization_id, map_x, map_y, ...s }) => ({ ...s, pin: planned.has(s.floor) ? pinOut(map_x, map_y) : null,
         categories: cats.filter((c) => c.store_id === s.id).map(({ store_id, ...c }) => c) })),
     });

@@ -186,6 +186,15 @@ test('org isolation: an owner of org A never reads or changes org B, on every ad
       refused(await admin('POST', `/gift-cards/${B.gift.card.id}/adjust`, { amount: -1000, reason: 'test' }, ownerA));
       assert.equal((await db('gift_cards').where({ id: B.gift.card.id }).first()).balance, 100000);
     },
+    // Task 63: an owner never reaches a mall's desk (board or setting); a shop's desk step only on its own orders.
+    'POST /orders/:id/desk': async () => refused(await admin('POST', `/orders/${B.order.id}/desk`, undefined, ownerA)),
+    'GET /desk': async () => refused(await admin('GET', '/desk', undefined, ownerA)),
+    'POST /desk/parts/:id/receive': async () => refused(await admin('POST', `/desk/parts/${B.order.id}/receive`, undefined, ownerA)),
+    'POST /desk/handover': async () => refused(await admin('POST', '/desk/handover', { group_id: 1, code: '000000' }, ownerA)),
+    'GET /mall/desk': async () => refused(await admin('GET', '/mall/desk', undefined, ownerA)),
+    'PATCH /mall/desk': async () => refused(await admin('PATCH', '/mall/desk', { on: true, name: 'X' }, ownerA)),
+    'POST /mall/desk/invites': async () => refused(await admin('POST', '/mall/desk/invites', { email: 'x@smartfit.uz' }, ownerA)),
+    'PATCH /mall/desk/staff/:id': async () => refused(await admin('PATCH', '/mall/desk/staff/1', { disabled: true }, ownerA)),
     'GET /fitting': async () => noB(await admin('GET', '/fitting', undefined, ownerA)),
     'POST /fitting/:id/done': async () => refused(await admin('POST', `/fitting/${B.fitting}/done`, {}, ownerA)),
     'POST /fitting/:id/accept': async () => refused(await admin('POST', `/fitting/${B.fitting}/accept`, {}, ownerA)),
@@ -641,7 +650,7 @@ test('migration 012: existing stores, owners, managers and invites land in one d
       app.close();
     }
     // Down: back to 011 shape (store-less owners go), and up again.
-    for (let i = 45; i > 12; i--) await m.migrate.down(); // 045 … 013
+    for (let i = 46; i > 12; i--) await m.migrate.down(); // 046 … 013
     await m.migrate.down();
     assert.ok(!('organization_id' in (await m('stores').first())));
     assert.equal(await m('admins').where({ email: 'new.owner@old.uz' }).first(), undefined);

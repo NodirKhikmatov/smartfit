@@ -409,6 +409,7 @@ test('migration 045: the orders CHECK holds the card part; down folds it into po
     await assert.rejects(m('orders').insert({ ...row, number: 3, gift_paid: 100001, total: -1 }));
     await m('gift_cards').insert({ organization_id: store.organization_id, store_id: store.id, code_hash: 'a'.repeat(64), last4: 'AAAA', amount: 1000, balance: 1000, paid_with: 'cash', expires_at: new Date().toISOString() });
     await assert.rejects(m('gift_cards').where({ last4: 'AAAA' }).update({ balance: -1 }), 'the balance CHECK');
+    await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     assert.equal(await m.schema.hasTable('gift_cards'), false);
     assert.equal(await m.schema.hasColumn('orders', 'gift_paid'), false);

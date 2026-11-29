@@ -271,7 +271,12 @@
       <form id="mcForm" novalidate hidden class="card checkout">
         <label class="field"><span data-i18n="kiosk.checkout.name"></span><input name="fullname" autocomplete="name" maxlength="80" data-keys="letters"></label>
         <label class="field"><span data-i18n="kiosk.checkout.phone"></span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+998 90 123 45 67" maxlength="20" data-keys="phone"></label>
-        <p class="meta" data-i18n="kiosk.mcart.pay_note"></p>
+        <!-- Task 63: one place for every shop's part (the mall's pickup desk), when the mall has one -->
+        <fieldset id="mcPickup" hidden>
+          <legend data-i18n="kiosk.desk.how"></legend>
+          <div class="chips two" id="mcPickupChoices"></div>
+        </fieldset>
+        <p class="meta" id="mcPayNote" data-i18n="kiosk.mcart.pay_note"></p>
         <p class="error" id="mcError" role="alert"></p>
         <button class="primary wide go" id="mcPlace" data-i18n="kiosk.checkout.place"></button>
       </form>

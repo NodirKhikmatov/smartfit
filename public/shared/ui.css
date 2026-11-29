@@ -305,6 +305,10 @@ dialog h2 { margin-bottom: var(--s-3); }
 .pin.here .pin-dot { background: var(--ink); }
 .pin.here .pin-label { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .pin.off .pin-label { border-style: dashed; color: var(--ink-2); } /* admin: a hidden shop's pin */
+.pin.desk { cursor: default; pointer-events: none; } /* task 63: the mall's pickup desk (customer map; admin map: a button) */
+.pin.desk .pin-dot, button.pin.desk .pin-dot { background: var(--warn-ink); border-radius: 4px; }
+.pin.desk.picked .pin-label { background: var(--warn-ink); border-color: var(--warn-ink); color: var(--surface); }
+button.pin.desk { pointer-events: auto; cursor: pointer; }
 
 /* Task 46: ratings. The star glyphs are text, so they follow the font size; the accent marks the filled ones. */
 .stars { color: var(--accent); letter-spacing: .05em; white-space: nowrap; }

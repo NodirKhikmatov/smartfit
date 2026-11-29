@@ -307,7 +307,7 @@ test('admin and staff pages ship the transfer screens with no inline code', () =
   assert.match(adminHtml, /data-page="transfers"/);
   assert.match(adminJs, /\/transfers\/products/);
   assert.match(staffJs, /\/transfers\/scans/);
-  assert.match(sw, /const CACHE = 'sf-staff-v5'/);
+  assert.match(sw, /const CACHE = 'sf-staff-v6'/);
   for (const html of [adminHtml, read('public/staff/index.html')]) assert.doesNotMatch(html, /<script(?![^>]*src=)|style=/);
   assert.doesNotMatch(staffJs, /innerHTML/);
 });
@@ -316,6 +316,7 @@ test('migration 042: down drops the transfer tables and the reason, up brings th
   const m = testDb();
   try {
     await m.migrate.latest();
+    await m.migrate.down(); // 046
     await m.migrate.down(); // 045
     await m.migrate.down(); // 044
     await m.migrate.down(); // 043
