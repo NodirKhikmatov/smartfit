@@ -9,7 +9,7 @@ import { audit, diff } from './audit.js';
 import { toCsv } from './csv.js';
 import { PERCENT_MAX, EXPIRY_MAX, ADJUST_MAX, adjustPoints } from '../cart/points.js';
 import { stamp } from '../cart/cart.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 const LIST_MAX = 200; // shortcut: the biggest balances only (a search narrows it); add paging when an organisation outgrows it
 const EXPORT_MAX = 10000;

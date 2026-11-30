@@ -299,7 +299,7 @@ test('a read-only organisation can\'t receive or count', async () => {
 
 test('staff app: the scan screens ship, the service worker cache is bumped, no inline code, camera only through BarcodeDetector', async () => {
   const js = read('public/staff/staff.js'), html = read('public/staff/index.html'), sw = read('public/staff/sw.js');
-  assert.match(sw, /const CACHE = 'sf-staff-v7'/);
+  assert.match(sw, /const CACHE = 'sf-staff-v8'/);
   assert.match(js, /'BarcodeDetector' in window/);
   assert.match(js, /\/stock\/scans/);
   assert.match(html, /id="stockHome"/);

@@ -1,7 +1,7 @@
 // Staff app (task 28): the shop floor's phone. One poll of GET /api/admin/staff every few seconds: fitting-room requests
 // (accept → brought), paid orders to collect with a pick list by shelf, sizes running low and kiosks gone quiet.
 // A new request rings and vibrates. Same login and token as admin; the staff role can reach only these routes.
-import { t, fmt, initLang, langSwitch, getLang, productName, colorName } from '/shared/i18n.js';
+import { t, fmt, initLang, langSwitch, getLang, productName, colorName } from '/shared/i18n-more.js';
 import { icon, toast, confirmDialog, printGift, svgNode } from '/shared/ui.js';
 
 export const POLL_MS = 5000;

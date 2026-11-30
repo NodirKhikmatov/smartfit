@@ -7,7 +7,7 @@ import { logMissed } from '../demand.js';
 import { isFit, METHODS } from '../size/size.js';
 import { parseJson } from '../cart/promo.js';
 import { parsePhoto, applyStylist, applyRanking, withDeadline, TIMEOUT_MS } from './stylist.js';
-import { COLORS, STYLES } from '../../public/shared/i18n.js';
+import { COLORS, STYLES } from '../../public/shared/i18n-more.js';
 import { tryonOpen } from '../tryon.js';
 import { allows, mayDo } from '../plans.js';
 import { createMallRecommendRouter } from './mall.js';

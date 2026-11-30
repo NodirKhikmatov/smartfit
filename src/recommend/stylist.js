@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { fail } from '../admin/routes.js';
 import { ORDER, requiredCategories, rankPool, cheaperAlternative, totalOf } from './engine.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 export const TIMEOUT_MS = 8000;
 export const DEFAULT_MODEL = 'claude-haiku-5-5'; // fast, takes images, and still accepts a forced tool_choice

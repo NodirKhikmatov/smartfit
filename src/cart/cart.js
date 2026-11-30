@@ -12,7 +12,7 @@ import { clientKey } from '../limits.js';
 import { FITS } from '../size/size.js';
 import { logMissed } from '../demand.js';
 import { price, findPromo, promoProblem, claimPromo, releasePromo, setKey, parseJson, spread } from './promo.js';
-import { fmt } from '../../public/shared/i18n.js';
+import { fmt } from '../../public/shared/i18n-more.js';
 import { pointsConfig, balanceOf, maxSpend, checkSpend, spend, refundSpent, earnPoints } from './points.js';
 import { termsOf, plan, monthly } from './instalment.js';
 import { allows, shopOpen } from '../plans.js';
@@ -72,7 +72,13 @@ async function liveCart(trx, token) {
 }
 
 // Releases holds of expired carts and unpaid orders. Runs lazily on cart/order requests and every minute from server.js.
+// Called from many request paths: concurrent calls share the run in flight instead of each redoing the same sweep.
+const sweeping = new Map(); // db → its sweep in flight (removed when it ends)
 export async function releaseExpired(db, now = Date.now()) {
+  if (!sweeping.has(db)) sweeping.set(db, sweepExpired(db, now).finally(() => sweeping.delete(db)));
+  return sweeping.get(db);
+}
+async function sweepExpired(db, now) {
   const at = iso(now);
   for (const id of await db('carts').where('expires_at', '<=', at).pluck('id')) {
     await db.transaction(async (trx) => {

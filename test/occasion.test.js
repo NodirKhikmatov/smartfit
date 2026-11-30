@@ -12,7 +12,7 @@ import { createAdmin } from '../src/admin/routes.js';
 import { buildOutfits, singleItems, swapOptions, OCCASIONS } from '../src/recommend/engine.js';
 import { createStylist } from '../src/recommend/stylist.js';
 import { OCCASIONS as APP_OCCASIONS, toRequest, routeData } from '../public/app/flow.js';
-import { DICT } from '../public/shared/i18n.js';
+import { DICT } from '../public/shared/i18n-more.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
 const db = testDb();

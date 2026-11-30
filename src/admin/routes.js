@@ -12,7 +12,7 @@ import { parseCsv, toCsv } from './csv.js';
 import { hashPassword, tokenSecret, verifyToken } from './auth.js';
 import { createLock, securityPublicRoutes, securityRoutes, orgRequires } from './security.js';
 import { releaseExpired, markPaid, orderView, nextStatuses, changeStatus, stamp } from '../cart/cart.js';
-import { LANGS, errorText, t } from '../../public/shared/i18n.js';
+import { LANGS, errorText, t } from '../../public/shared/i18n-more.js';
 import { dbTime } from '../recommend/routes.js';
 import { audit, diff } from './audit.js';
 import { kioskStatus } from '../kiosk.js';

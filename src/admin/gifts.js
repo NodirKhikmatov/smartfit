@@ -10,7 +10,7 @@ import { qrSvg, publicBase } from '../qr.js';
 import { stamp } from '../cart/cart.js';
 import { giftConfig, sellGift, adjustGift, showCode, expired, AMOUNT_MAX, MONTHS_MAX, ADJUST_MAX } from '../cart/gift.js';
 import { allows } from '../plans.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 const EDIT_ROLES = ['super', 'owner', 'manager'];
 export const SELL_WITH = ['cash', 'card'];

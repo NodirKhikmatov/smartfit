@@ -13,7 +13,7 @@ import { createInvite } from './settings.js';
 import { audit, diff } from './audit.js';
 import { earnPoints } from '../cart/points.js';
 import { setSeller, stamp } from '../cart/cart.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 export const DESK_DAYS_MAX = 30;
 const ACTIVE_DAYS = 60; // groups older than this leave the board (and the sweeps), handed or not

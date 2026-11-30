@@ -9,7 +9,7 @@ import { AUDIT_ACTIONS, AUDIT_ENTITIES } from '../src/admin/audit.js';
 import { CHANNELS } from '../src/admin/exports.js';
 import { METHODS } from '../src/admin/cash.js';
 import { createStylist } from '../src/recommend/stylist.js';
-import { DICT, LANGS, t, fmt, errorText, productName, colorName, STYLES } from '../public/shared/i18n.js';
+import { DICT, LANGS, t, fmt, errorText, productName, colorName, STYLES } from '../public/shared/i18n-more.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const srcFiles = (dir = 'src') => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })

@@ -1,7 +1,7 @@
 // Smart Fit admin: sidebar shell with hash routes (#/dashboard, #/orders, #/cashier, #/products, #/stats, #/qr, #/settings).
 // Filters, sort and page live in the hash, so a refresh or a shared link opens the same view.
 import { icon, toast, confirmDialog, showAfter, stars, printFrame, printGift, svgNode } from '/shared/ui.js';
-import { t, fmt, initLang, getLang, langSwitch, productName } from '/shared/i18n.js';
+import { t, fmt, initLang, getLang, langSwitch, productName } from '/shared/i18n-more.js';
 import { parseHash, buildHash, offsetOf, pageInfo, delta, share, compact, stockLevel, whiteToClear, startBox } from './util.js';
 import { GARMENT_ART, fitBoxProblem } from '/app/pose.js';
 import { lineChart, funnelChart } from './charts.js';

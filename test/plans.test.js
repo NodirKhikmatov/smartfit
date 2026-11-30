@@ -9,7 +9,7 @@ import { createAdmin, createAdminRouter, READONLY_ROUTES, dayKey } from '../src/
 import { planState, addDays, PLANS, closedOrgs, FEATURES, LIMITS } from '../src/plans.js';
 import { readFileSync } from 'node:fs';
 import { pointsConfig } from '../src/cart/points.js';
-import { DICT } from '../public/shared/i18n.js';
+import { DICT } from '../public/shared/i18n-more.js';
 import { PUBLIC_ACCOUNT } from './helpers/account.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';

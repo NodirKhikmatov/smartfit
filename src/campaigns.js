@@ -16,7 +16,7 @@ import { fail, text, int, imageExt, DAY_MS } from './admin/routes.js';
 import { audit } from './admin/audit.js';
 import { mayDo, monthStart } from './plans.js';
 import { stamp } from './cart/cart.js';
-import { t } from '../public/shared/i18n.js';
+import { t } from '../public/shared/i18n-more.js';
 
 export const TEXT_MAX = 700;
 export const SEGMENTS = ['all', 'bought', 'not_bought', 'category', 'points', 'back'];
@@ -91,20 +91,24 @@ export async function flushCampaigns(db, api, { now = Date.now(), base = process
     const done = (state, extra = {}) => db('campaign_recipients').where({ id: r.id }).update({ state, ...extra });
     const p = await db('customer_profiles').where({ id: r.profile_id }).first('id', 'news_at');
     if (!p?.news_at) { await done('skipped'); continue; } // said no (or deleted) since it was queued
-    const c = await db('campaigns').where({ id: r.campaign_id }).first();
-    if (!shops.has(c.id)) {
+    if (!shops.has(r.campaign_id)) { // once per campaign per tick, not per recipient
+      const c = await db('campaigns').where({ id: r.campaign_id }).first();
       const org = await db('organizations').where({ id: c.organization_id }).first('name');
       const store = c.store_id ? await db('stores').where({ id: c.store_id }).first('name') : null;
       const promo = c.promo_code_id ? (await db('promo_codes').where({ id: c.promo_code_id }).first('code'))?.code : null;
-      shops.set(c.id, { shop: store?.name ?? org?.name ?? '', promo });
+      shops.set(c.id, { c, shop: store?.name ?? org?.name ?? '', promo });
     }
-    const m = messageOf(c, r.lang, { ...shops.get(c.id), base });
+    const { c, ...who } = shops.get(r.campaign_id);
+    const m = messageOf(c, r.lang, { ...who, base });
     try {
       if (c.photo_url) {
         const photo = c.photo_file_id ?? new Blob([await readFile(path.join(uploadDir, 'campaigns', path.basename(c.photo_url)))]);
         const res = await api('sendPhoto', { chat_id: r.chat_id, photo, caption: m.text, reply_markup: m.reply_markup });
         const id = !c.photo_file_id && res?.photo?.at(-1)?.file_id;
-        if (id) await db('campaigns').where({ id: c.id }).whereNull('photo_file_id').update({ photo_file_id: id });
+        if (id) {
+          await db('campaigns').where({ id: c.id }).whereNull('photo_file_id').update({ photo_file_id: id });
+          c.photo_file_id = id; // the rest of this tick reuses the upload too
+        }
       } else await api('sendMessage', { chat_id: r.chat_id, text: m.text, reply_markup: m.reply_markup });
       await done('sent', { sent_at: iso(now) });
     } catch (err) {

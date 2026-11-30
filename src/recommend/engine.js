@@ -196,10 +196,12 @@ export const SPREADS = [0, 3, 6];
 export async function ruleOutfits(load, ctx) {
   // In-budget outfits count most; an over-budget outfit (with its partial) still beats nothing.
   const score = outfitScore;
+  const loads = new Map(); // spread → candidates: the no-outerwear attempt reuses the first attempt's loads
+  const loadOnce = (spread) => loads.get(spread) ?? loads.set(spread, load(spread)).get(spread);
   const attempt = async (skip) => {
     let best;
     for (const spread of SPREADS) {
-      const candidates = await load(spread);
+      const candidates = await loadOnce(spread);
       const r = { ...buildOutfits(candidates, { ...ctx, skip }), relaxed: spread, candidates };
       if (!best || score(r) > score(best)) best = r;
       if (!best.over_budget && best.outfits.length >= MAX_OUTFITS) break;

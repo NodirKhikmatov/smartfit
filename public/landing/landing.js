@@ -1,7 +1,7 @@
 // Landing page (tasks 22, 55): language switch, the live outfit card (the real engine's pick per temperature, from
 // /landing/looks.json), the plans (/landing/plans.json, from src/plans.js), the demo request form, Tashkent time,
 // and section entrances.
-import { t, fmt, initLang, getLang, langSwitch, productName, colorName } from '/shared/i18n.js';
+import { t, fmt, initLang, getLang, langSwitch, productName, colorName } from '/shared/i18n-more.js';
 import { icon } from '/shared/ui.js';
 
 const $ = (id) => document.getElementById(id);

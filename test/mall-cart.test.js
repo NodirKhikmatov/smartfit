@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 import { createAdmin } from '../src/admin/routes.js';
 import { changeStatus, releaseExpired } from '../src/cart/cart.js';
-import { t } from '../public/shared/i18n.js';
+import { t } from '../public/shared/i18n-more.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
 const db = testDb();

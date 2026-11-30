@@ -1,9 +1,9 @@
 // Staff app service worker (task 28), scope /staff/. Makes the app installable and opens its shell without a network
 // (network first, so updates arrive at once). Never API responses or anything else: the queue is always live.
-const CACHE = 'sf-staff-v7'; // v7: task 67 gift tab redrawn on a language switch, the desk's receive toast names the shop's order (v6: task 63 the mall desk board, v5: task 62 gift cards, v4: task 52 transfers, v3: task 49 kirim narxi, v2: task 47 receiving and counts)
+const CACHE = 'sf-staff-v8'; // v8: admin/staff texts moved to i18n-more.js; v7: task 67 gift tab redrawn on a language switch, the desk's receive toast names the shop's order (v6: task 63 the mall desk board, v5: task 62 gift cards, v4: task 52 transfers, v3: task 49 kirim narxi, v2: task 47 receiving and counts)
 const SHELL = [
   '/staff/', '/staff/staff.js', '/staff/staff.css', '/staff/manifest.webmanifest',
-  '/shared/ui.css', '/shared/ui.js', '/shared/i18n.js', '/shared/icons.svg', '/shared/favicon.svg', '/favicon.ico',
+  '/shared/ui.css', '/shared/ui.js', '/shared/i18n.js', '/shared/i18n-more.js', '/shared/icons.svg', '/shared/favicon.svg', '/favicon.ico',
   '/shared/fonts/onest-latin-wght-normal.woff2', '/shared/fonts/onest-latin-ext-wght-normal.woff2',
   '/shared/fonts/onest-cyrillic-wght-normal.woff2', '/shared/fonts/onest-cyrillic-ext-wght-normal.woff2',
   '/shared/fonts/cormorant-latin-wght-normal.woff2', '/shared/fonts/cormorant-latin-ext-wght-normal.woff2',

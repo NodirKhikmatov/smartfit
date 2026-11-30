@@ -10,7 +10,7 @@ import { seed, DEMO_MALL } from '../src/db/seed.js';
 import { createAdmin } from '../src/admin/routes.js';
 import { PLANS, FEATURES } from '../src/plans.js';
 import { landingPlans } from '../src/landing.js';
-import { DICT, LANGS, t } from '../public/shared/i18n.js';
+import { DICT, LANGS, t } from '../public/shared/i18n-more.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
 const db = testDb();

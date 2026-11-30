@@ -11,7 +11,7 @@ import { dbTime } from './recommend/routes.js';
 import { toCsv } from './admin/csv.js';
 import { searchQuery } from './admin/malls.js';
 import { closedOrgs } from './plans.js';
-import { t } from '../public/shared/i18n.js';
+import { t } from '../public/shared/i18n-more.js';
 
 export const PERIOD_MAX = 366; // days
 export const WORD_MAX = 40; // characters kept of a search word

@@ -13,7 +13,7 @@ import { handleProfileMessage } from '../profile.js';
 import { remindExpiring } from '../cart/points.js';
 import { flushDesk } from '../admin/desk.js';
 import { flushCampaigns, handleCampaignCallback } from '../campaigns.js';
-import { t, productName } from '../../public/shared/i18n.js';
+import { t, productName } from '../../public/shared/i18n-more.js';
 
 const DONE = ['delivered', 'cancelled']; // nothing more to say after these
 const START = /^\/start(?:@\w+)?\s+([a-f0-9]{32})$/;
@@ -58,7 +58,7 @@ export async function flushNotifications(db, { telegram = null, sms = null } = {
   if (!telegram && !sms) return;
   const q = db('orders as o').join('stores as s', 's.id', 'o.store_id')
     .select('o.id', 'o.number', 'o.notify_token', 'o.status', 'o.payment_status', 'o.fulfillment', 'o.total', 'o.phone', 'o.telegram_chat_id', 'o.notified', 's.name as store_name')
-    .where((w) => w.whereNull('o.notified').orWhereNotIn('o.notified', DONE));
+    .whereRaw(`(o.notified is null or o.notified not in (${DONE.map((d) => `'${d}'`).join(',')}))`); // literals: matches the partial index of migration 049
   if (!sms) q.whereNotNull('o.telegram_chat_id');
   for (const o of await q) {
     const stage = stageOf(o);
@@ -305,25 +305,33 @@ export function startNotifications(db, { telegram = telegramConfig(), sms = smsS
   const api = telegram && telegramApi(telegram.token);
   const send = api && ((chat_id, text, extra) => api('sendMessage', { chat_id, text, ...extra })); // extra: reply_markup
   if (!send && !sms) return console.log('Notifications off: set TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME to enable');
-  let busy = false, remindAt = 0;
+  let busy = false, lowAt = 0;
   const flush = async () => {
     if (busy) return; // a slow round is still sending; never send the same stage twice
     busy = true;
     await flushNotifications(db, { telegram: send, sms }).catch((err) => console.error('notify failed:', err.message));
     await flushFitting(db, send).catch((err) => console.error('fitting notify failed:', err.message));
-    await flushLowStock(db, send).catch((err) => console.error('low-stock notify failed:', err.message));
+    if (Date.now() >= lowAt) { // it reads every stock row, so once a minute is plenty for a staff alert
+      lowAt = Date.now() + 60_000;
+      await flushLowStock(db, send).catch((err) => console.error('low-stock notify failed:', err.message));
+    }
     await flushStockAlerts(db, send).catch((err) => console.error('stock alert notify failed:', err.message));
     await flushDemoRequests(db, send).catch((err) => console.error('demo request notify failed:', err.message));
     await flushWeeklyReport(db, send).catch((err) => console.error('weekly report failed:', err.message));
     await flushMallReport(db, send).catch((err) => console.error('mall digest failed:', err.message)); // task 53
     await flushDesk(db, send).catch((err) => console.error('desk notify failed:', err.message)); // task 63
-    if (Date.now() >= remindAt) { // task 39: the expiry reminder needs a ledger replay per customer, so every 10 min, not every round
-      remindAt = Date.now() + 10 * 60_000;
-      await remindExpiring(db, send).catch((err) => console.error('points reminder failed:', err.message));
-    }
     busy = false;
   };
   setInterval(flush, everyMs).unref();
+  // Task 39: the expiry reminder replays the ledger per customer, so every 10 min and in its own loop: a long pass
+  // never holds up order messages.
+  let reminding = false;
+  setInterval(async () => {
+    if (reminding) return;
+    reminding = true;
+    await remindExpiring(db, send).catch((err) => console.error('points reminder failed:', err.message));
+    reminding = false;
+  }, 10 * 60_000).unref();
   if (!api) return;
   // Task 65: campaigns in their own loop, once a second (RATE messages a tick), so a long one never holds up order messages.
   let sending = false;

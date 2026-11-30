@@ -10,7 +10,7 @@ import express from 'express';
 import { fail, msOf } from '../admin/routes.js';
 import { addMonths } from './points.js';
 import { spread } from './promo.js';
-import { fmt } from '../../public/shared/i18n.js';
+import { fmt } from '../../public/shared/i18n-more.js';
 
 export const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 32 symbols (no 0 O 1 I): 5 bits each
 const CODE = /^[2-9A-HJ-NP-Z]{16}$/;

@@ -6,7 +6,7 @@
 // (never the delivery fee), at most points_max_share % of them, and are earned on the money paid for the goods.
 import { randomBytes } from 'node:crypto';
 import { fail, msOf } from '../admin/routes.js';
-import { fmt, t } from '../../public/shared/i18n.js';
+import { fmt, t } from '../../public/shared/i18n-more.js';
 import { planState } from '../plans.js';
 
 export const PERCENT_MAX = 20;
@@ -164,7 +164,8 @@ export function expireProfile(db, g, profileId, now = Date.now()) {
   });
 }
 // The sweep (server.js, hourly). Safe to run twice and in several processes. → so'm expired.
-// shortcut: one transaction per candidate profile; batch them if an organisation ever has very many points customers.
+// shortcut: one transaction per candidate profile, and a customer with any old lot stays a candidate even after it is
+// used up (bounding by date would break points_expiry_since); store the last expired lot per profile if a sweep gets slow.
 export async function expirePoints(db, now = Date.now()) {
   let total = 0;
   for (const g of await expiringOrgs(db)) {

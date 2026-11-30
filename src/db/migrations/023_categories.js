@@ -5,7 +5,7 @@
 // product (its category's), null for role products (sizes by role, as before).
 // products.category was NOT NULL: Postgres drops that in place; SQLite can't, so the table is recreated from its own
 // CREATE statement without it (foreign keys off, like 018: a DROP TABLE with them on would cascade to the stock rows).
-import { DICT } from '../../../public/shared/i18n.js';
+import { DICT } from '../../../public/shared/i18n-more.js';
 
 export const config = { transaction: false };
 

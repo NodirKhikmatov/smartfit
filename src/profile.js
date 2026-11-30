@@ -13,7 +13,7 @@ import { REC } from './recommend/routes.js';
 import { parseJson, setKey } from './cart/promo.js';
 import { stamp } from './cart/cart.js';
 import { pointsView, balanceOf, nextExpiry } from './cart/points.js';
-import { t, fmt, LANGS, productName } from '../public/shared/i18n.js';
+import { t, fmt, LANGS, productName } from '../public/shared/i18n-more.js';
 
 export const SAVE_MS = 10 * 60 * 1000; // time to open Telegram and share the contact
 export const LOGIN_MS = 3 * 60 * 1000; // the kiosk QR

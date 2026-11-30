@@ -9,7 +9,7 @@ import { fail, inStores, dayKey, dayStart, msOf, langOf, DAY_MS } from './routes
 import { COST_ROLES } from './profit.js';
 import { dbTime } from '../recommend/routes.js';
 import { toCsv } from './csv.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 const iso = (ms) => new Date(ms).toISOString(); // seller_at / paid_at are written as ISO strings (cart.js)
 const RANGE_MAX = 366;

@@ -20,7 +20,7 @@ import { numbersBy, METHODS, methodOf } from './cash.js';
 import { period } from './sellers.js';
 import { BOM, csvLine } from './csv.js';
 import { audit } from './audit.js';
-import { t } from '../../public/shared/i18n.js';
+import { t } from '../../public/shared/i18n-more.js';
 
 export const EXPORT_KINDS = ['orders', 'lines', 'summary'];
 const SEPS = { semicolon: ';', comma: ',' };

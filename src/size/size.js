@@ -151,8 +151,12 @@ export async function fitStats(db, productIds) {
   const out = new Map();
   if (!productIds.length) return out;
   const sizeReturns = db('order_returns').whereIn('reason', ['too_small', 'too_big']).groupBy('order_item_id').select('order_item_id').max({ reason: 'reason' });
-  const rows = await db('order_items as i').leftJoin(sizeReturns.as('r'), 'r.order_item_id', 'i.id').whereIn('i.product_id', productIds)
-    .where((w) => w.whereNotNull('i.fit').orWhereNotNull('r.reason')).select('i.product_id', 'i.fit', 'r.reason');
+  const rows = [];
+  // Chunks: a mall outfit can ask about tens of thousands of products; PostgreSQL takes at most 65 535 parameters.
+  for (let i = 0; i < productIds.length; i += 10_000) {
+    rows.push(...await db('order_items as i').leftJoin(sizeReturns.clone().as('r'), 'r.order_item_id', 'i.id').whereIn('i.product_id', productIds.slice(i, i + 10_000))
+      .where((w) => w.whereNotNull('i.fit').orWhereNotNull('r.reason')).select('i.product_id', 'i.fit', 'r.reason'));
+  }
   for (const r of rows) {
     const fit = r.reason === 'too_small' ? 'small' : r.reason === 'too_big' ? 'big' : r.fit;
     const s = out.get(r.product_id) ?? { small: 0, right: 0, big: 0 };
