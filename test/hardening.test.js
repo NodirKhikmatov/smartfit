@@ -9,7 +9,7 @@ import { createApp, CSP } from '../src/app.js';
 import { seed } from '../src/db/seed.js';
 import { createAdmin } from '../src/admin/routes.js';
 import { VENDOR, MODEL, fetchModel, sha256 } from '../src/vendor.js';
-import { limitConfig } from '../src/limits.js';
+import { limitConfig, ipKey } from '../src/limits.js';
 
 process.env.ADMIN_TOKEN_SECRET = 'test-secret';
 const db = testDb();
@@ -110,6 +110,8 @@ test('rate limits: 429 with Retry-After per route bucket, then reset as tokens r
   const l = await call(`${url}/api/admin/login`, 'POST', { email: 'own1@smartfit.uz', password: 'owner-pass-1' });
   assert.equal(l.status, 429);
   assert.ok(Number(l.headers.get('retry-after')) > 0);
+  // The same bucket on the other unauthenticated routes that run scrypt or check a secret (one shared login bucket).
+  for (const path of ['/api/admin/reset/accept', '/api/admin/invite/accept', '/api/admin/login/code']) assert.equal((await call(`${url}${path}`, 'POST', { token: 'x', password: 'aaaaaaaa' })).status, 429, path);
   // Cart: any /api/cart/* route counts.
   for (let i = 0; i < 3; i++) assert.equal((await call(`${url}/api/cart/${'0'.repeat(32)}`)).status, 404);
   assert.equal((await call(`${url}/api/cart/${'0'.repeat(32)}`)).status, 429);
@@ -123,13 +125,13 @@ test('limits come from env (0 = off), with defaults that leave room for a whole 
     assert.equal(c.recommend, 5);
     assert.equal(c.cart, 0);
     assert.equal(c.openCarts, 7);
-    assert.equal(c.size, 30, 'garbage falls back to the default');
+    assert.equal(c.size, 300, 'garbage falls back to the default');
   } finally {
     process.env = saved;
   }
   const d = limitConfig();
-  assert.ok(d.recommend >= 60 && d.cart >= 300 && d.openCarts >= 30 && d.login >= 10);
-  assert.ok(d.kiosk >= 600, 'a mall full of kiosks behind one IP still gets every heartbeat through');
+  assert.ok(d.recommend >= 600 && d.size >= 300 && d.cart >= 300 && d.openCarts >= 300 && d.login >= 10, 'a mall: every kiosk and phone on one IP');
+  assert.ok(d.kiosk >= 3000, 'a mall full of kiosks behind one IP still gets every heartbeat through');
 });
 
 test('a normal kiosk session (five customers in a row) never meets a limit at the defaults', async () => {
@@ -366,4 +368,13 @@ test('migration 011 down and up', async () => {
   } finally {
     await m.destroy();
   }
+});
+
+test('limits and locks key an IPv6 client by its /64, IPv4 as it is', () => {
+  assert.equal(ipKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2::/64');
+  assert.equal(ipKey('2001:0DB8:0001:0002::1'), '2001:db8:1:2::/64');
+  assert.equal(ipKey('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(ipKey('::1'), '0:0:0:0::/64');
+  assert.equal(ipKey('10.1.2.3'), '10.1.2.3');
+  assert.equal(ipKey('::ffff:10.1.2.3'), '::ffff:10.1.2.3');
 });

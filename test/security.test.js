@@ -57,7 +57,7 @@ before(async () => {
   [tashkent, samarkand] = (await db('stores').orderBy('id')).map((s) => s.id);
   await createAdmin(db, { email: 'sec.super@smartfit.uz', password: 'super-pass-1' });
   await createAdmin(db, { email: 'sec.owner@smartfit.uz', password: 'owner-pass-1', storeId: tashkent });
-  server = createApp(db, { telegram: null, trustProxy: '1', logRequests: true, now, weather: async () => ({ temperature: 5, raining: false, source: 'live' }) }).listen(0);
+  server = createApp(db, { telegram: null, trustProxy: '1', logRequests: true, limits: { login: 0 }, now, weather: async () => ({ temperature: 5, raining: false, source: 'live' }) }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://localhost:${server.address().port}`;
   superToken = (await login('sec.super@smartfit.uz', 'super-pass-1')).token;
@@ -290,7 +290,7 @@ test('"Kirishlar" lists sign-ins and failed tries; "hamma joydan chiqish" refuse
   assert.equal(Number((await db('admin_logins').where({ admin_id: m.id }).count({ n: '*' }))[0].n), 50);
 });
 
-test('the lock: 5 wrong passwords lock that email from that IP only; 10 from one IP lock the IP; 5 wrong codes lock the account\'s second step', async () => {
+test('the lock: 5 wrong passwords lock that email from that IP only; 50 from one IP lock the IP (a right password elsewhere on it does not reset that); 5 wrong codes lock the account\'s second step', async () => {
   const m = await member();
   for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/login', { email: m.email, password: 'bad-pass' }, undefined, '10.1.0.1')).status, 401);
   assert.equal((await call('POST', '/login', { email: m.email, password: 'member-pass-1' }, undefined, '10.1.0.1')).status, 429, 'locked even with the right password');
@@ -298,7 +298,9 @@ test('the lock: 5 wrong passwords lock that email from that IP only; 10 from one
   assert.equal((await call('POST', '/login', { email: 'sec.owner@smartfit.uz', password: 'owner-pass-1' }, undefined, '10.1.0.1')).status, 200, 'that IP, another email');
   const locked = await db('audit_log').where({ action: 'account.locked', entity_id: m.id }).first();
   assert.deepEqual(json(locked.after), { step: 1 });
-  for (let i = 0; i < 10; i++) await call('POST', '/login', { email: `nobody${i}@smartfit.uz`, password: 'bad-pass' }, undefined, '10.1.0.3');
+  for (let i = 0; i < 49; i++) await call('POST', '/login', { email: `nobody${i}@smartfit.uz`, password: 'bad-pass' }, undefined, '10.1.0.3');
+  assert.equal((await call('POST', '/login', { email: 'sec.owner@smartfit.uz', password: 'owner-pass-1' }, undefined, '10.1.0.3')).status, 200, 'still open after 49');
+  await call('POST', '/login', { email: 'nobody49@smartfit.uz', password: 'bad-pass' }, undefined, '10.1.0.3'); // the 50th: the right password above did not reset the count
   assert.equal((await call('POST', '/login', { email: 'sec.owner@smartfit.uz', password: 'owner-pass-1' }, undefined, '10.1.0.3')).status, 429, 'a guessing IP');
   // Second step: per account, from any IP.
   const k = await member();

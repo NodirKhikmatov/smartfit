@@ -28,7 +28,7 @@ before(async () => {
   [tashkent, samarkand] = (await db('stores').orderBy('id')).map((s) => s.id);
   await createAdmin(db, { email: 'Boss@SmartFit.uz', password: 'super-pass-1' });
   await createAdmin(db, { email: 'tash@smartfit.uz', password: 'tash-pass-1', storeId: tashkent, role: 'manager' });
-  server = createApp(db).listen(0);
+  server = createApp(db, { limits: { login: 0 } }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   superToken = await login('boss@smartfit.uz', 'super-pass-1');
@@ -195,8 +195,8 @@ test('createAdmin validates input', async () => {
   await assert.rejects(createAdmin(db, { email: 'a@b.uz', password: 'long-enough', storeId: tashkent, role: 'boss' }), /role/);
 });
 
-test('login locks an IP after 10 failures', async () => {
-  for (let i = 0; i < 10; i++) await api('/login', { method: 'POST', body: { email: `x${i}@y.uz`, password: 'wrong-pass' } }); // task 54: one email alone locks at 5
+test('login locks an IP after 50 failures', async () => {
+  for (let i = 0; i < 50; i++) await api('/login', { method: 'POST', body: { email: `x${i}@y.uz`, password: 'wrong-pass' } }); // task 54: one email alone locks at 5
   const res = await api('/login', { method: 'POST', body: { email: 'tash@smartfit.uz', password: 'tash-pass-1' } });
   assert.equal(res.status, 429);
 });

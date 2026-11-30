@@ -8,6 +8,7 @@ import { audit } from './audit.js';
 import { ownerOrSuper, manages, isPassword } from './settings.js';
 import { publicBase, qrSvg } from '../qr.js';
 import { stamp } from '../cart/cart.js';
+import { ipKey } from '../limits.js';
 import { matchStep, fromBase32, newSecret, validSecret, otpauthUri, seal, unseal, sha256, newRecoveryCode, normCode, isRecoveryCode, RECOVERY_CODES } from './twostep.js';
 
 export const RESET_TTL_MS = 24 * 60 * 60 * 1000;
@@ -16,7 +17,8 @@ const LOCK_MS = 15 * 60 * 1000;
 // Wrong tries per key within LOCK_MS, then that key is locked for the rest of the window:
 // ip = every login/code/password try from one address; pw = one email from one address (so a stranger elsewhere
 // can't lock the owner out of their own shop); code = the second step of one account (reached only with its password).
-const MAX_FAILS = { ip: 10, pw: 5, code: 5 };
+// ip is generous: a shop's or mall's staff share one Wi-Fi IP, so a low number lets any guest lock them all out.
+const MAX_FAILS = { ip: 50, pw: 5, code: 5 };
 const LOGINS_KEEP = 50; // sign-in log rows per account
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -89,7 +91,8 @@ export function securityPublicRoutes(r, db, { secret, lock, now }) {
   r.post('/login', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 200) : '';
     const password = typeof req.body?.password === 'string' && req.body.password.length <= 200 ? req.body.password : '';
-    const keys = [`ip:${req.ip}`, `pw:${email}|${req.ip}`];
+    const ip = ipKey(req.ip);
+    const keys = [`ip:${ip}`, `pw:${email}|${ip}`];
     lock.check(...keys);
     const admin = email ? await db('admins').where({ email }).first() : undefined;
     const ok = (await verifyPassword(password, admin?.password_hash ?? DUMMY_HASH)) && admin && password;
@@ -98,7 +101,7 @@ export function securityPublicRoutes(r, db, { secret, lock, now }) {
       if (admin) await logFail(db, req, admin, 'password', locked);
       throw fail(401, 'err.bad_login');
     }
-    lock.clear(...keys);
+    lock.clear(keys[1]); // not the IP's count: one working account must not reset a guessing IP
     // Said only after the right password, so it reveals nothing to a guesser.
     if (admin.disabled_at) throw fail(403, 'err.account_disabled');
     if (admin.totp_secret) return res.json({ two_step: true, ticket: signToken(ticketSecret, admin.id, Date.now(), admin.token_version, { ttl: TICKET_MS }).token });
@@ -110,7 +113,7 @@ export function securityPublicRoutes(r, db, { secret, lock, now }) {
     const tok = verifyToken(ticketSecret, String(req.body?.ticket ?? ''));
     const admin = tok ? await db('admins').where({ id: tok.sub }).first() : undefined;
     if (!admin || admin.disabled_at || admin.token_version !== tok.ver || !admin.totp_secret) throw fail(401, 'err.login_again');
-    const keys = [`ip:${req.ip}`, `code:${admin.id}`];
+    const keys = [`ip:${ipKey(req.ip)}`, `code:${admin.id}`];
     lock.check(...keys);
     const code = typeof req.body?.code === 'string' ? req.body.code.trim().slice(0, 40) : '';
     const method = await db.transaction(async (trx) => {
@@ -152,6 +155,7 @@ export function securityPublicRoutes(r, db, { secret, lock, now }) {
   r.post('/reset/accept', async (req, res) => {
     const password = req.body?.password;
     if (!isPassword(password)) throw fail(400, 'err.password_len');
+    if (!(await liveReset(db, req.body?.token))) throw fail(410, 'err.reset_invalid'); // before the costly hash
     const hash = await hashPassword(password);
     const out = await db.transaction(async (trx) => {
       const x = await liveReset(trx, req.body?.token);
@@ -170,11 +174,11 @@ export function securityPublicRoutes(r, db, { secret, lock, now }) {
 
 // After the auth middleware: the signed-in admin's own account, the owner's organisation rule, reset links for the team.
 export function securityRoutes(r, db, { secret, lock, now }) {
-  const ipKey = (req) => `ip:${req.ip}`;
+  const lockKey = (req) => `ip:${ipKey(req.ip)}`;
   async function checkPassword(req, password) {
-    lock.check(ipKey(req));
+    lock.check(lockKey(req));
     if (typeof password !== 'string' || password.length > 200 || !(await verifyPassword(password, req.admin.password_hash))) {
-      lock.miss(ipKey(req));
+      lock.miss(lockKey(req));
       throw fail(400, 'err.bad_password'); // 400, not 401: a wrong password must not sign the user out
     }
   }
@@ -225,10 +229,10 @@ export function securityRoutes(r, db, { secret, lock, now }) {
     const { secret: s, code } = req.body ?? {};
     if (!validSecret(s)) throw fail(400, 'err.invalid', { field: 'field.two_step_secret' });
     if (req.admin.totp_secret) throw fail(409, 'err.two_step_on');
-    lock.check(ipKey(req));
+    lock.check(lockKey(req));
     const step = matchStep(fromBase32(s), typeof code === 'string' ? code.trim() : '', now());
     if (step == null) {
-      lock.miss(ipKey(req));
+      lock.miss(lockKey(req));
       throw fail(400, 'err.bad_code');
     }
     const codes = await db.transaction(async (trx) => {

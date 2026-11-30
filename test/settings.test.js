@@ -45,7 +45,7 @@ before(async () => {
   await createAdmin(db, { email: 'mgr@smartfit.uz', password: 'mgr-pass-1', storeId: tashkent, role: 'manager' });
   await createAdmin(db, { email: 'samowner@smartfit.uz', password: 'sam-pass-1', storeId: samarkand });
   uploadDir = await mkdtemp(path.join(tmpdir(), 'sf-settings-'));
-  server = createApp(db, { uploadDir, telegram: null, weather: async () => ({ temperature: 5, raining: false, source: 'live' }) }).listen(0);
+  server = createApp(db, { uploadDir, limits: { login: 0 }, telegram: null, weather: async () => ({ temperature: 5, raining: false, source: 'live' }) }).listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   superToken = await login('boss@smartfit.uz', 'boss-pass-1');

@@ -68,22 +68,24 @@ export function createApp(db, { uploadDir = process.env.UPLOAD_DIR || 'uploads',
   app.use('/api/pay', createPaymentRouter(db, payments)); // Click/Payme callbacks parse their own bodies
   // /api/recommend may carry one small customer photo for the stylist (capped again in stylist.js); everything else 100 kb.
   app.use('/api/recommend', express.json({ limit: '400kb' }));
-  app.use('/api/tryon', express.json({ limit: '3600kb' })); // task 41: one customer photo; task 58: plus up to 6 drawn garments (capped again in tryon.js)
-  app.use(express.json({ limit: '100kb' }));
+  const smallJson = express.json({ limit: '100kb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/tryon') ? next() : smallJson(req, res, next))); // try-on parses its own, after its limit
 
   const api = express.Router();
   api.get('/health', async (req, res) => {
     await db.raw('select 1');
     res.json({ ok: true });
   });
-  api.post('/admin/login', bucket('login')); // on top of the wrong-password lockout
+  // On top of the wrong-password lockout; every unauthenticated route that runs scrypt or checks a secret.
+  api.post(['/admin/login', '/admin/login/code', '/admin/reset/accept', '/admin/invite/accept'], bucket('login'));
   api.get('/admin/exports/:kind', bucket('export')); // task 66
   api.use('/admin', createAdminRouter(db, { uploadDir, tryon: !!tryon, telegram: !!telegram, now }));
   api.use('/sync', createSyncRouter(db)); // POS / ERP stock push, per-store API key
   api.use('/recommend', bucket('recommend'), createRecommendRouter(db, { weather, stylist, stylistTimeoutMs }));
   api.use('/stores', createStoreRouter(db, { weather, profiles: !!telegram, tryon }));
   // Task 41: the AI try-on exists only with the provider's key (like Click / Payme); without one the route is 404.
-  if (tryon) api.use('/tryon', bucket('tryon'), createTryonRouter(db, { provider: tryon, uploadDir, timeoutMs: tryonTimeoutMs, now }));
+  // The 3.6 MB parser (task 41: one photo; task 58: plus up to 6 drawn garments) only after the limit, only with a provider.
+  if (tryon) api.use('/tryon', bucket('tryon'), express.json({ limit: '3600kb' }), createTryonRouter(db, { provider: tryon, uploadDir, timeoutMs: tryonTimeoutMs, now }));
   api.use('/size', bucket('size'), createSizeRouter());
   const methods = paymentMethods(payments), link = telegramLink(telegram);
   api.use('/cart', bucket('cart'), createCartRouter(db, { methods, link, maxOpenCarts: lim.openCarts, promoLimit: bucket('promo'), giftLimit: bucket('gift') }));
