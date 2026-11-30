@@ -853,7 +853,8 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, te
     // What these units cost the customer: the line's price less its share of the order's discounts (task 26).
     // Task 62: the gift card's share of them goes back on the card; only the rest is refunded in money.
     const giftBack = b.kind === 'return' && line.gift > 0 ? giftShare(line, line.returned, qty) : 0;
-    const paid = Math.floor(((line.unit_price * line.quantity - line.discount) * qty) / line.quantity) - giftBack;
+    // max 0: the card share is rounded over all returns of the line, the money part per return, so the last unit can dip to −1.
+    const paid = Math.max(0, Math.floor(((line.unit_price * line.quantity - line.discount) * qty) / line.quantity) - giftBack);
     const refund = b.kind === 'exchange' ? int(b.refund ?? 0, 0, 0, 'field.refund') : int(b.refund ?? paid, 0, paid, 'field.refund');
     const newSize = b.kind === 'exchange' ? b.new_size : null;
     if (b.kind === 'exchange' && (!sizesOf(p).includes(newSize) || newSize === line.size)) throw fail(400, 'err.invalid', { field: 'field.size' });
@@ -863,9 +864,14 @@ export function createAdminRouter(db, { uploadDir = 'uploads', tryon = false, te
         const [{ id: retId }] = await trx('order_returns').insert({ order_id: o.id, order_item_id: line.id, store_id: o.store_id, kind: b.kind, reason: b.reason, quantity: qty,
           refund, restock: b.restock, new_size: newSize, request_key: b.key, admin_id: req.admin.id, gift_back: giftBack }).returning('id');
         // With a card share the claim also needs `returned` unchanged since it was read, so the share above is exact.
-        const claim = trx('order_items').where({ id: line.id }).whereRaw('returned + ? <= quantity', [qty]);
+        // A whole-line exchange changes the line's size, so the new size can still be returned later (and restocks as itself).
+        // shortcut: a partial exchange still counts as returned units; split the line if shops need to return those too.
+        const whole = b.kind === 'exchange' && line.returned === 0 && qty === line.quantity;
+        const claim = trx('order_items').where({ id: line.id });
+        if (whole) claim.where({ returned: 0, size: line.size });
+        else claim.whereRaw('returned + ? <= quantity', [qty]);
         if (giftBack) claim.where('returned', line.returned);
-        if (!(await claim.increment('returned', qty))) {
+        if (!(await (whole ? claim.update({ size: newSize }) : claim.increment('returned', qty)))) {
           const { returned } = await trx('order_items').where({ id: line.id }).first('returned');
           throw fail(409, 'err.return_too_many', { n: line.quantity - returned });
         }

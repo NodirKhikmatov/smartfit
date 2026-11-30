@@ -98,6 +98,12 @@ test('refunds never exceed the paid line; exchanges move stock and need free sto
   assert.equal((await admin('POST', `/orders/${o.id}/returns`, { ...ex, key: key() })).status, 201);
   assert.equal(await stock(top.id, 'M'), m + 1);
   assert.equal(await stock(top.id, 'L'), 1);
+  // Audit 2026-11-30: a whole-line exchange changes the line's size, so the L can still be returned, and it restocks L.
+  const after = await db('order_items').where({ id: line.id }).first();
+  assert.deepEqual([after.size, after.returned], ['L', 0]);
+  const back = await admin('POST', `/orders/${o.id}/returns`, { ...base, key: key() });
+  assert.equal(back.status, 201, JSON.stringify(back.body));
+  assert.deepEqual([await stock(top.id, 'L'), await stock(top.id, 'M')], [2, m + 1], 'the L comes back as L; M untouched');
   // A partial refund is fine; an order that wasn't handed over can't be returned.
   const o2 = await delivered(top.id, 'S', 1);
   const r = await admin('POST', `/orders/${o2.id}/returns`, { ...base, item_id: o2.items[0].id, key: key(), refund: 1000 });

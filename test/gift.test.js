@@ -219,6 +219,23 @@ test('a cancel, an unpaid order running out and a return put the card part back'
   const kinds = (await movesOf((await card(g.code)).id)).map((m) => m.kind);
   for (const k of ['refund', 'return']) assert.ok(kinds.includes(k), k);
   assert.equal(sumMoves(await movesOf((await card(g.code)).id)), 300000);
+
+  // Audit 2026-11-30: a discount and a card covering the whole line (2 × 99 999, discount 19 999, card 179 999): the last
+  // unit's money part rounds to −1, which used to refuse that return for good.
+  const h = await sell(300000);
+  const q = await product(s1, 99999);
+  const c5 = (await call('POST', '/api/cart/items', { store_id: s1, items: [{ product_id: q, size: 'M' }, { product_id: q, size: 'M' }] })).body;
+  await putGift(c5, h.code);
+  const o5 = (await checkout(c5, { gift: 199998 })).body.order;
+  const line5 = await db('order_items').where({ order_id: o5.id }).first();
+  await db('order_items').where({ id: line5.id }).update({ discount: 19999, gift: 179999 }); // as a promo would have left it
+  await db('orders').where({ id: o5.id }).update({ payment_status: 'paid', status: 'delivered', paid_at: new Date().toISOString() });
+  const ret5 = () => admin('POST', `/orders/${o5.id}/returns`, { key: hex(), item_id: line5.id, kind: 'return', reason: 'disliked', quantity: 1, restock: true }, manager1);
+  assert.equal((await ret5()).status, 201);
+  const last = await ret5();
+  assert.equal(last.status, 201, JSON.stringify(last.body));
+  assert.equal(last.body.returns.at(-1).refund, 0, 'nothing in money: the card paid it all');
+  assert.equal((await db('order_returns').where({ order_id: o5.id })).reduce((s, x) => s + x.gift_back, 0), 179999, 'the whole card part is back');
 });
 
 test('expired cards and other organisations\' cards are refused; the expiry sweep writes what was left', async () => {

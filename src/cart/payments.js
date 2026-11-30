@@ -130,6 +130,7 @@ function paymeMethods(db) {
       if (t.state === 1) {
         const now = Date.now();
         await db.transaction(async (trx) => {
+          await lockOrder(trx, t.order_id); // orders before payment_transactions, the order cancelPending locks in: no deadlock with the expiry sweep
           if (!(await trx('payment_transactions').where({ id: t.id, state: 1 }).update({ state: 2, perform_time: now }))) return; // a parallel call won
           // Order expired, cancelled or paid at the cashier meanwhile: the transaction can't go through.
           if (!(await markPaid(trx, t.order_id, now))) await trx('payment_transactions').where({ id: t.id }).update({ state: -1, reason: 4, perform_time: null, cancel_time: now });
@@ -146,12 +147,14 @@ function paymeMethods(db) {
       const now = Date.now();
       if (t.state === 1) {
         await db.transaction(async (trx) => {
+          await lockOrder(trx, t.order_id); // orders before payment_transactions, the order cancelPending locks in: no deadlock with the expiry sweep
           if (await trx('payment_transactions').where({ id: t.id, state: 1 }).update({ state: -1, reason, cancel_time: now })) {
             await cancelPending(trx, t.order_id, now); // the order's holds come back now, not at expiry
           }
         });
       } else if (t.state === 2) {
         await db.transaction(async (trx) => {
+          await lockOrder(trx, t.order_id); // orders before payment_transactions, the order cancelPending locks in: no deadlock with the expiry sweep
           if (!(await trx('payment_transactions').where({ id: t.id, state: 2 }).update({ state: -2, reason, cancel_time: now }))) return;
           if (!(await refundPaid(trx, t.order_id))) throw rpcError(-31007); // rolls the state change back
         });
@@ -218,12 +221,14 @@ function clickHandler(db, cfg, action) {
     if (t.state !== 1) return out(-9);
     if (Number(b.error) < 0) { // Click reports the payment failed: cancel it and give the stock back
       await db.transaction(async (trx) => {
+        await lockOrder(trx, order.id); // orders before payment_transactions, the order cancelPending locks in: no deadlock with the expiry sweep
         if (await trx('payment_transactions').where({ id: t.id, state: 1 }).update({ state: -1, cancel_time: now })) await cancelPending(trx, order.id, now);
       });
       return out(-9);
     }
     if (!sameAmount(b.amount, t.amount)) return out(-2);
     await db.transaction(async (trx) => {
+      await lockOrder(trx, order.id); // orders before payment_transactions, the order cancelPending locks in: no deadlock with the expiry sweep
       if (!(await trx('payment_transactions').where({ id: t.id, state: 1 }).update({ state: 2, perform_time: now }))) return;
       // shortcut: an order that expired or was paid at the cashier meanwhile gets -9; Click's docs want "success" plus a
       // payment/reversal call (Merchant API, separate credentials). Add that when going live if Click flags these.
@@ -235,6 +240,8 @@ function clickHandler(db, cfg, action) {
 }
 
 // Mounted at /api/pay before the app's JSON parser: Payme must get HTTP 200 with -32700 for bad JSON, Click posts a form.
+const lockOrder = (trx, id) => trx('orders').where({ id }).update({ updated_at: trx.fn.now() });
+
 export function createPaymentRouter(db, cfg) {
   const r = express.Router();
   if (cfg.payme) {

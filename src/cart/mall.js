@@ -120,8 +120,12 @@ export function createMallCartRouter(db, { maxOpenCarts = 0 } = {}) {
     if (TOKEN.test(req.params.token)) {
       await db.transaction(async (trx) => {
         for (const c of await trx('carts').where({ mall_token: req.params.token })) {
+          // Lock the cart row before reading its lines (as releaseExpired does): a line added meanwhile is then either
+          // read here or blocked until the cart is gone, never deleted by the cascade with its hold kept.
+          if (!(await trx('carts').where({ id: c.id }).update({ updated_at: trx.fn.now() }))) continue; // a parallel request took it
           const lines = await trx('cart_items').where({ cart_id: c.id }); // read first: deleting the cart cascades to them
-          if (await trx('carts').where({ id: c.id }).del()) await release(trx, lines); // 0 = a parallel request took it
+          await trx('carts').where({ id: c.id }).del();
+          await release(trx, lines);
         }
       });
     }
